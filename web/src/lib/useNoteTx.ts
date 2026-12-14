@@ -25,13 +25,14 @@ export function explainError(e: unknown): string {
  * Sends one write to the Sidenotes contract: simulate first (to show a revert before the wallet
  * opens), then ask the wallet, then report only what the receipt shows.
  */
-export function useNoteTx() {
+export function useNoteTx(report?: (s: TxState) => void) {
   const { address: contract, abi, chain } = useApp();
   const { address, chainId, isConnected } = useAccount();
   const client = usePublicClient({ chainId: chain.id });
   const { writeContractAsync } = useWriteContract();
   const qc = useQueryClient();
-  const [state, setState] = useState<TxState>({ phase: "idle" });
+  const [state, setLocal] = useState<TxState>({ phase: "idle" });
+  const setState = (s: TxState) => { setLocal(s); if (report && (s.phase === "done" || (s.phase === "failed" && s.hash))) report(s); };
 
   const ready = isConnected && chainId === chain.id;
   const blocker = !isConnected ? "Connect a wallet to post." : chainId !== chain.id ? `Switch your wallet to ${chain.name} to post.` : "";
@@ -51,13 +52,13 @@ export function useNoteTx() {
         return false;
       }
       const notes = parseEventLogs({ abi, logs: receipt.logs, eventName: "Note" })
-        .filter((l) => l.address.toLowerCase() === contract.toLowerCase()) as unknown as { args: { id: Hash; kind: number; nonce: bigint } }[];
+        .filter((l) => l.address.toLowerCase() === contract.toLowerCase()) as unknown as { args: { id: Hash; kind: number; nonce: bigint; parent: Hash } }[];
       if (!notes.length) {
         setState({ phase: "failed", message: `The transaction was included in block ${receipt.blockNumber} but emitted no note.`, hash });
         return false;
       }
       const n = notes[0].args;
-      const what = n.kind === 1 ? "Like" : n.kind === 2 ? "Hide" : "Note";
+      const what = n.kind === 1 ? "Like" : n.kind === 2 ? "Hide" : /^0x0+$/.test(n.parent) ? "Note" : "Reply";
       setState({ phase: "done", message: `${what} ${shortAddress(n.id)} recorded in block ${receipt.blockNumber} (author nonce ${n.nonce}).`, hash });
       return true;
     } catch (e) {
@@ -66,5 +67,5 @@ export function useNoteTx() {
     }
   }
   const busy = state.phase === "checking" || state.phase === "signing" || state.phase === "pending";
-  return { state, send, ready, blocker, busy, reset: () => setState({ phase: "idle" }) };
+  return { state, send, ready, blocker, busy, connected: isConnected, reset: () => setLocal({ phase: "idle" }) };
 }

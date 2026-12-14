@@ -10,7 +10,9 @@ Scope: this covers the static export in `dist/`, its source in `web/`, and the s
 | `dist/imd-deployment.json` | Keys `version, launchId, chainId, sourceCommit, attestationHash, contracts, assets, network, walletAddChain`. No `poolKey`, because the handoff has none (evm_contracts) |
 | `network` / `walletAddChain` | Deep-equal to `.imd/reads/network.json`; checked by `npm run verify` |
 | Assets | 12 files (everything except the manifest), with lowercase SHA-256; total 1.37 MiB, largest file 581 KB. `npm run verify` reports `checked 12 assets, 1.37 MiB; OK` |
-| Live chain, read through the contributor's mainnet endpoint and named here by the public RPC `https://ethereum-rpc.publicnode.com` | `eth_chainId` = 1. Code at the address is 2,615 bytes, matching the runtime size in ADAPTATION.md. `lastGlobal()` = 0 at block 26631403, so no notes had been posted when this was built |
+| Live chain, read through the contributor's mainnet endpoint and named here by the public RPC `https://ethereum-rpc.publicnode.com` | `eth_chainId` = 1. `lastGlobal()` = 0 at block 26631403, so no notes had been posted when this was first built |
+| Creation transaction | `0x051d9eb84f963f1815158238a202d38e7eeb2c20c9fbc9b1d62ea174f7ef07f9`. `eth_getTransactionReceipt` gives status `0x1` (success) in block **26631398**, the handoff's `blockNumber`. The transaction's `to` is `0xfF03410d0Fe5fa8f7F59F743de35E333D9857120`, a deployer contract, so the receipt's `contractAddress` is null. The deployed address is the handoff's |
+| Runtime bytecode against the pinned source | `forge build` of `src/Sidenotes.sol` at the pinned commit uses the root `foundry.toml` settings (solc 0.8.26, cancun, optimizer 200 runs, `via_ir`, `bytecode_hash = "none"`, no CBOR metadata). Output went to `test/scratch/`. Its `deployedBytecode` equals `eth_getCode(0x6225…5898, 26631398)` **byte for byte**. Both are 2,615 bytes with Keccak-256 `0x4bca0ad1a1dbe26027df96c12290cdf3086bcba89c791f9491908cd8f96667fa`. `eth_getCode` at `latest` is identical. The compiled creation code hashes to `a9918995099dacb6248232d1e76bc474ce88a78916bb63bd22e762550174a422`, the handoff's `creationCodeHash` |
 | Sourcify (`sourcify.dev/server/v2/contract/1/0x6225…5898`) | `match: null` at build time. The site links to a Sourcify lookup and does not claim the contract is verified |
 
 At runtime the app loads `./imd-deployment.json` and `./abi/Sidenotes.json` (`web/src/config.ts`, `loadConfig`).
@@ -23,32 +25,46 @@ At runtime the app loads `./imd-deployment.json` and `./abi/Sidenotes.json` (`we
 | `npm run typecheck` | Passed, no errors |
 | `npm test` (`tests/unit.test.mjs`) | 7/7 passed: likes, nesting, author-only hides, same-block order, byte limits, and the embed's Keccak, `post()` calldata and `Note` decoding against viem |
 | `npm run verify` | OK |
-| `node tests/e2e.mjs` (Playwright Chromium, mock RPC and mock EIP-6963 wallet) | 18/18 passed, listed below |
-| `node .imd/reads/skills/design-critic/scripts/taste.mjs --out test/scratch/taste` | 16/16 checks passed at 320, 390 and 1440 |
+| `node tests/e2e.mjs` (Playwright 1.x Chromium headless shell, mock RPC and mock EIP-6963 wallet) | **42/42 passed** on the final export, listed below |
+| `BROWSER=webkit node tests/e2e.mjs` | **Not run.** WebKit could not start: this machine lacks its system libraries (WPE WebKit, GStreamer, libsoup 3 and more), and installing them needs root. Chromium ran after its missing libraries were extracted from Ubuntu packages into a temp directory |
+| `node .imd/reads/skills/design-critic/scripts/taste.mjs --out test/scratch/taste` | 16/16 checks passed at 320, 390 and 1440 on the final export. The 390 screenshot shows "Sidenotes", Connect, the product sentence, "Post a note" and the note count on the first screen |
 
-The interaction tests (`web/tests/e2e.mjs`) serve the export under `/preview/`, which proves the relative base works. They cover:
+The interaction tests (`web/tests/e2e.mjs`) serve the export under `/preview/`, which proves the relative base works. The mock chain follows the contract's pointers: each `Note` carries the target's, author's and global last block from before it. The default history has two logs in one block (log indices 0 and 1) on top of an older linked block, a reply by another author to a note its author later hid, a like, an ignored foreign hide, and `<b>`/`<i>` markup and URLs in note text. The tests cover:
 
 1. Reads while disconnected at 320, 390 and 1440 px:
-   - the thread, replies and like count render
-   - a hide by the note's own author is honoured, and a hide by another author is ignored
-   - `<b>` markup and URLs render as inert text
-   - the global feed shows another target's note
-   - Post is disabled with "Connect a wallet to post."
-   - there is no horizontal overflow and no console errors
-2. The connect sheet lists the EIP-6963 wallet by name and Coinbase Wallet, and never the word "Injected".
-3. On the wrong chain (Sepolia id), there is one "Switch to Ethereum" control and posting is disabled.
-4. When the switch fails with 4902, the page calls `wallet_addEthereumChain` with parameters deep-equal to `walletAddChain`, then switches.
-5. Connected reads show `author(address)` state.
-6. Posting reports "Note 0x…… recorded in block N (author nonce 3)", parsed from the receipt's `Note` event. The thread and the `target()` count refresh.
-7. A reply keeps the parent's target and nests under it. A like records kind 1 and shows as "Liked · 1".
-8. Hide is offered only on the connected author's own notes; after confirmation the note disappears.
-9. A simulation revert is shown and nothing is sent. A transaction whose simulation passes but whose receipt has status 0 is reported as "The transaction failed in block N. Nothing was posted." This proves the outcome comes from the receipt, not the simulation.
-10. A wallet rejection is reported and nothing is sent.
-11. An EIP-712 signature is checked: domain `Sidenotes`/`1`/chain 1/contract, and `Post` fields in the README order. It is then sent with `postWithSig` and recorded.
-12. `sidenotes.js` on a host page at 390 and 1280 px:
-    - an upper-case target is lowercased
-    - notes render as plain text with hides honoured
-    - a post through `window.ethereum` reports "Posted in block N, note 0x……" and re-reads the thread
+   - the thread, replies and like count render, and an own-author hide is honoured while a foreign hide is ignored
+   - a reply to a hidden parent shows once, at the top level
+   - same-block order: "Same block, second log." comes before "Same block, first log.", which comes before "Older linked note"
+   - markup and URLs stay inert text, and the feed shows another target's note
+   - Post is disabled and the composer offers "Connect wallet"
+   - no horizontal overflow and no console errors
+2. Connect sheet (390, no wallet): six Tab presses keep focus inside the open `<dialog>`. Escape returns focus to the header "Connect". The composer's "Connect wallet" opens the same sheet, and Close returns focus to it.
+3. With an iPhone user agent and an EIP-6963 wallet but no `window.ethereum`, the sheet lists "Test Wallet" once, no "Browser wallet", and the "Open in" links.
+4. All reads fail: the intro says "Note count unavailable" and the example shows Try again. After the RPC recovers, Try again shows "9 notes about this contract so far".
+5. One post about the contract, one about `imd:job:1`, then 70 likes. The intro says "1 note about this contract so far". The thread and feed each say "No visible notes in this batch." and never say "Yours would be the first" or "No notes have been posted anywhere yet". Show older reveals both posts.
+6. A 20-deep reply chain at 320 and 390: the deepest text keeps at least the viewport width minus 120px, ends inside the viewport, and the page does not scroll sideways.
+7. The wallet flow, run at **390 and 1280 px**:
+   - the sheet lists the EIP-6963 wallet and Coinbase, never "Injected"
+   - on the wrong chain (Sepolia id) there is one "Switch to Ethereum" control and posting is blocked
+   - a switch that fails with 4902 calls `wallet_addEthereumChain` with parameters deep-equal to `walletAddChain`, then switches
+   - connected reads show `author(address)` state
+   - posting reports "Note 0x…… recorded in block N (author nonce 3)" from the receipt's `Note` event, and the thread and `target()` count refresh
+   - a reply keeps the parent's target and nests. The composer closes, and the thread status keeps "Reply 0x…… recorded in block N" with a link to that transaction
+   - a like records kind 1 ("Liked · 1")
+   - Hide is offered only on own notes. After confirmation the note disappears, and the thread status keeps "Hide 0x…… recorded…" with its transaction link
+   - a simulation revert is shown and nothing is sent
+   - a receipt with status 0 is reported as "The transaction failed in block N. Nothing was posted.", so the outcome comes from the receipt, not the simulation
+   - a wallet rejection is reported and nothing is sent
+   - an EIP-712 `Post` signature is checked (domain, chain, contract, field order) and then sent with `postWithSig`
+   - no overflow and no console errors
+8. `sidenotes.js` on a host page at **390 and 1280 px**, once with the wallet already authorized and once connected from the embed:
+   - the upper-case target is lowercased, and markup and links stay inert
+   - the reply to a hidden parent is at the top level, and the same-block order is the same as on the site
+   - authorized: Hide shows on the visitor's own note after a silent `eth_accounts`, with no `eth_requestAccounts`
+   - otherwise: the embed's "Connect wallet" button makes Hide appear, never on someone else's note
+   - post ("Note posted in block N…"; the draft clears after the confirmed post), reply (calldata carries the parent ID and lowercase target), like ("1 like") and hide (kind 2; the note disappears)
+   - no overflow and no errors
+9. `sidenotes.js` keeps an unsent draft across Show older at 390 and 1280 px, and a 20-deep chain fits 320 px.
 
 ## Better Interface review
 
@@ -71,13 +87,29 @@ Guide: `.imd/reads/skills/better-interface/REFERENCE.md`. I read the workflow se
 | Medium | `web/src/styles.css`, `.table th, .table td` | At 390, the "Kind" and "Meaning" headers broke mid-word (seen on the connected-390 screenshot) | `overflow-wrap: break-word` for cells, `anywhere` only for `td.mono`; rebuilt and rechecked by probe and e2e |
 | Low | `web/embed/sidenotes.src.js` | Literal `…` and `·` showed as mojibake on a host page without a charset | Escaped as `…` and `·`, so the file is pure ASCII; embed e2e passes |
 | Low (left) | `web/src/App.tsx`, `SNIPPET` | At 390 the script URL in the snippet wraps mid-word. This is needed to avoid sideways scroll, and Copy code copies it intact | None |
-| Low (left) | `web/embed/sidenotes.src.js`, `render` | The embed learns the visitor's address only from their first post request (it never asks the wallet on load), so Hide appears after that | Documented |
+
+### Reopened review findings (this revision)
+
+| Finding | Where | Fix and recheck |
+| --- | --- | --- |
+| Embed lost another author's reply when its parent was hidden | `web/embed/sidenotes.src.js:186` | A reply nests only under a loaded, visible kind-0 parent; otherwise it is top level. e2e 1 and 8 |
+| "No notes have been posted" shown when the first batch held only likes | `web/src/lib/read.ts:29`, `web/src/components/Feed.tsx:40`, `Thread.tsx:55` | A page counts only kind-0 posts toward its 25 and reads at most 60 blocks. The never-posted text depends on a zero pointer only. An empty batch says "No visible notes in this batch." and keeps Show older. e2e 5 |
+| Release evidence lacked receipt and byte comparison | this file, Deployment binding | Receipt status, block and the byte-for-byte runtime match with its Keccak-256 are recorded above |
+| Deep reply chains collapsed at 390 | `web/src/styles.css:137`, embed `:93` | Indent and rule stop after two reply levels. e2e 6 and 9 (screenshot `deep-320.png` checked by eye) |
+| Embed could not show Hide without a post first | `web/embed/sidenotes.src.js:128`, `:274` | Silent `eth_accounts` on load plus `accountsChanged`. A "Connect wallet" button calls `eth_requestAccounts`. A hide is refused unless the account is the note's author. e2e 8 |
+| Browser evidence lacked desktop wallet, embed writes and same-block history | `web/tests/e2e.mjs` | Wallet flow at 390 and 1280; embed post, reply, like and hide at both widths; a two-log block over an older linked block, with order asserted on site and embed |
+| Tab left the wallet sheet | `web/src/wallet/ConnectSheet.tsx:112` | Native `<dialog>` with `showModal()`, Tab wraps inside, and focus returns to the opener. e2e 2 |
+| Phone sheet hid a discovered EIP-6963 wallet | `web/src/wallet/ConnectSheet.tsx:75` | Only the generic row is hidden on phones. e2e 3 |
+| Composer had no wallet action near it | `web/src/components/Composer.tsx:37` | "Connect wallet" button in the composer opens the sheet and gets focus back. e2e 2 |
+| Embed paging erased the draft | `web/embed/sidenotes.src.js:121` | Composer and status are built once; a read replaces the list, paging and wallet line. e2e 9 |
+| Intro said "Reading…" after a failed read | `web/src/App.tsx:36` | "Note count unavailable" when the `target()` read has failed. e2e 4 |
+| Reply and hide receipts vanished with their controls | `web/src/components/Thread.tsx:67`, `web/src/lib/thread-report.ts` | A thread-level status keeps the last settled reply, like or hide receipt and link. e2e 7 |
 
 ## Not tested, and limitations
 
 - **Live chain:** no real wallet was connected, no mainnet transaction was sent and no note was posted. The RPC and wallet were mocks; only read calls were made against mainnet. A first live post, live `postWithSig` with an ERC-1271 or EIP-7702 wallet, and live log-walking over many blocks are untested.
 - **ENS:** the mock reverted ENS lookups, so only the `0x1234…abcd` fallback was exercised. ENS names on the live site are untested.
-- **Wallets and browsers:** Coinbase Wallet / Smart Wallet, the phone "Open in" links, real extensions, WebKit/Safari and physical devices were not tested.
+- **Wallets and browsers:** Coinbase Wallet / Smart Wallet, the phone "Open in" links, real extensions and physical devices were not tested. WebKit/Safari did not run (see Commands); all browser results are from Chromium.
 - **Third-party request:** the Coinbase Wallet SDK (required by the network's wallet-connector standard) sent an analytics request to `cca-lite.coinbase.com` in one test run. The test blocks it, and the page does not depend on it.
 - **Gas:** the page sets no gas limit, so the wallet estimates it. Sidenotes' only external call is the ERC-1271 `STATICCALL` in `postWithSig`, and a failed or under-gassed check reverts (`InvalidSignature`) without consuming a nonce. No path was found that succeeds with its work skipped. This was not run against a local fork.
 - **Root files:** `DESIGN.md` is at `docs/DESIGN.md`, not the repository root, because of the write scope. The root `README.md` was not changed; frontend instructions are in `web/README.md`.

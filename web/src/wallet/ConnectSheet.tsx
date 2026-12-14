@@ -24,6 +24,10 @@ export async function switchToAppChain(connector: Connector, chainId: number, ad
   }
 }
 
+const OPEN_EVENT = "sidenotes:connect";
+/** Opens the wallet sheet from elsewhere on the page; focus returns to `from` when it closes. */
+export const openConnect = (from?: HTMLElement | null) => dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: from ?? null }));
+
 /** The connect control and its sheet. Connected on the wrong chain it becomes "Switch to <chain>". */
 export function ConnectSheet() {
   const { chain, deployment } = useApp();
@@ -36,25 +40,39 @@ export function ConnectSheet() {
   const [switching, setSwitching] = useState(false);
   const [note, setNote] = useState("");
   const opener = useRef<HTMLButtonElement>(null);
-  const sheet = useRef<HTMLDivElement>(null);
+  const returnTo = useRef<HTMLElement | null>(null);
+  const sheet = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
-    if (!open && !menu) return;
+    if (!menu) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { setOpen(false); setMenu(false); opener.current?.focus(); }
+      if (e.key === "Escape") { setMenu(false); opener.current?.focus(); }
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [open, menu]);
-  useEffect(() => { if (open) sheet.current?.querySelector<HTMLElement>("button, a")?.focus(); }, [open]);
+  }, [menu]);
+  useEffect(() => {
+    const onOpen = (e: Event) => { returnTo.current = (e as CustomEvent<HTMLElement | null>).detail; setNote(""); setOpen(true); };
+    addEventListener(OPEN_EVENT, onOpen);
+    return () => removeEventListener(OPEN_EVENT, onOpen);
+  }, []);
+  // A native modal dialog: showModal() keeps Tab inside it and makes the page behind it inert.
+  useEffect(() => {
+    const d = sheet.current;
+    if (!d) return;
+    if (open && !d.open) { d.showModal(); d.querySelector<HTMLElement>("button, a")?.focus(); }
+    if (!open && d.open) d.close();
+  }, [open]);
   useEffect(() => { if (isConnected) setOpen(false); }, [isConnected]);
   useEffect(() => {
     if (error) setNote(/reject|denied/i.test(error.message) ? "The request was rejected in the wallet." : "The wallet could not connect. Try again.");
   }, [error]);
 
   const named = connectors.some((c) => c.type === "injected" && c.id !== "injected");
+  // Named EIP-6963 wallets always show. The generic row needs window.ethereum, which a phone browser
+  // without a wallet lacks; there the "Open in" links stand in for it.
   const listed = [...connectors.filter((c) => c.type === "injected"), ...connectors.filter((c) => c.type !== "injected")]
-    .filter((c) => !(c.id === "injected" && named));
+    .filter((c) => !(c.id === "injected" && (named || mobile)));
   const label = (c: Connector) =>
     c.id === "injected" ? "Browser wallet" : c.id === "coinbaseWalletSDK" && mobile ? "Coinbase Smart Wallet" : c.name;
   const icon = (c: Connector) => c.icon ?? (WALLET_ICONS[c.id] ? svg(WALLET_ICONS[c.id]) : undefined);
@@ -87,13 +105,22 @@ export function ConnectSheet() {
   }
   return (
     <div className="wallet">
-      <button ref={opener} className="cta" onClick={() => { setNote(""); setOpen(true); }}>Connect</button>
-      {open && (
-        <div className="sheet-bg" onClick={() => { setOpen(false); opener.current?.focus(); }}>
-          <div ref={sheet} className="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" onClick={(e) => e.stopPropagation()}>
+      <button ref={opener} className="cta" onClick={() => { returnTo.current = null; setNote(""); setOpen(true); }}>Connect</button>
+      <dialog ref={sheet} className="sheet" aria-labelledby="sheet-title"
+        onClose={() => { setOpen(false); (returnTo.current ?? opener.current)?.focus(); }}
+        onClick={(e) => { if (e.target === e.currentTarget) setOpen(false); }}
+        onKeyDown={(e) => {
+          // Tab wraps inside the sheet instead of leaving for the browser's own controls.
+          if (e.key !== "Tab") return;
+          const f = [...e.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled), a[href]")];
+          const edge = e.shiftKey ? f[0] : f[f.length - 1];
+          if (edge && document.activeElement === edge) { e.preventDefault(); (e.shiftKey ? f[f.length - 1] : f[0]).focus(); }
+        }}>
+        {open && (
+          <div className="sheet-body">
             <div className="sheet-head">
               <h2 id="sheet-title">Connect a wallet</h2>
-              <button className="x" aria-label="Close" onClick={() => { setOpen(false); opener.current?.focus(); }}>×</button>
+              <button className="x" aria-label="Close" onClick={() => setOpen(false)}>×</button>
             </div>
             {mobile && OPEN_IN.map((w) => (
               <a key={w.id} className="row" href={w.href(location.href)}>
@@ -101,7 +128,7 @@ export function ConnectSheet() {
                 <span>Open in {w.name}</span>
               </a>
             ))}
-            {listed.filter((c) => !mobile || c.type !== "injected").map((c) => (
+            {listed.map((c) => (
               <button key={c.uid} className="row" onClick={() => { setNote(""); connect({ connector: c }); }} disabled={isPending}>
                 <span className="ic">{icon(c) ? <img width={28} height={28} src={icon(c)} alt="" /> : null}</span>
                 <span>{label(c)}{isPending && variables?.connector === c ? " · opening…" : ""}</span>
@@ -110,8 +137,8 @@ export function ConnectSheet() {
             {note && <p className="wallet-note" role="status">{note}</p>}
             <p className="meta">Sidenotes asks your wallet only to post or sign a note on its contract.</p>
           </div>
-        </div>
-      )}
+        )}
+      </dialog>
     </div>
   );
 }

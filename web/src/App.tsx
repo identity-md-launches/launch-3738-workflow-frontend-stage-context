@@ -33,7 +33,7 @@ export function App() {
           <p className="intro-row">
             <a className="cta" href="#example" onClick={() => setTimeout(() => document.querySelector<HTMLTextAreaElement>("#example textarea")?.focus(), 0)}>Post a note</a>
             <span className="meta" role="status">
-              {count === undefined ? "Reading notes about this contract…" : <><span className="num">{count.toString()}</span> {count === 1n ? "note" : "notes"} about this contract so far</>}
+              {count === undefined ? (stats.error ? "Note count unavailable" : "Reading notes about this contract…") : <><span className="num">{count.toString()}</span> {count === 1n ? "note" : "notes"} about this contract so far</>}
             </span>
           </p>
         </section>

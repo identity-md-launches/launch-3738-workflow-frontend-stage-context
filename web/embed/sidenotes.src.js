@@ -90,7 +90,7 @@
     var st = document.createElement("style");
     st.id = "sidenotes-style";
     st.textContent = ".sn{--sn-fg:currentColor;--sn-muted:#5c6470;--sn-line:#d9dde3;--sn-accent:#1f5fbf;font:inherit;color:var(--sn-fg);max-width:100%;overflow-wrap:anywhere}" +
-      ".sn ol{list-style:none;margin:0;padding:0}.sn li{padding:12px 0;border-top:1px solid var(--sn-line)}.sn li li{border:0;padding:8px 0 0 16px}" +
+      ".sn ol{list-style:none;margin:0;padding:0}.sn li{padding:12px 0;border-top:1px solid var(--sn-line)}.sn li li{border:0;padding:8px 0 0 16px}.sn li li li li{padding-left:0}" +
       ".sn-meta{color:var(--sn-muted);font-size:.875em}.sn-text{white-space:pre-wrap;margin:4px 0}" +
       ".sn button{font:inherit;min-height:32px;padding:4px 12px;border:1px solid var(--sn-line);border-radius:6px;background:transparent;color:inherit;cursor:pointer;margin:4px 8px 0 0}" +
       ".sn button:disabled{opacity:.6;cursor:default}.sn button:focus-visible{outline:2px solid var(--sn-accent);outline-offset:2px}" +
@@ -104,6 +104,7 @@
 
   // ---- One embed ----
   function Thread(root) {
+    var self = this;
     this.root = root;
     this.target = (root.getAttribute("data-sidenotes") || "").trim().toLowerCase();
     var rpc = root.getAttribute("data-rpc");
@@ -112,41 +113,65 @@
     this.notes = [];
     this.next = null; // next block to read, 0 when the history is complete
     this.account = null;
+    // The composer and status stay mounted; a read replaces only the heading, list, paging and wallet line.
+    root.classList.add("sn");
+    root.textContent = "";
+    this.head = el("p", "sn-meta"); root.appendChild(this.head);
+    this.list = el("ol"); root.appendChild(this.list);
+    this.paging = el("div"); root.appendChild(this.paging);
+    this.walletLine = el("div", "sn-meta"); root.appendChild(this.walletLine);
+    this.compose(root, null);
+    this.status = el("p", "sn-status"); this.status.setAttribute("role", "status"); root.appendChild(this.status);
+    var eth = window.ethereum;
+    if (eth && eth.request) {
+      // A silent read: an already authorized wallet shows Hide on its own notes without a prompt.
+      eth.request({ method: "eth_accounts" }).then(function (a) { self.setAccount(a); }, function () {});
+      if (eth.on) eth.on("accountsChanged", function (a) { self.setAccount(a); });
+    }
     this.render();
     this.load(true);
   }
   Thread.prototype.call = function (m, p) { return rpcCall(this.rpc, m, p); };
+  Thread.prototype.setAccount = function (accs) {
+    this.account = accs && accs[0] ? String(accs[0]).toLowerCase() : null;
+    this.render();
+  };
 
   // Reads the newest notes first: start at target(hash).last, read every Note log for this target
-  // in that block, then follow the earliest log's prevBlock.
+  // in that block, then follow the earliest log's prevBlock. A read stops after PAGE visible notes
+  // or MAX_BLOCKS blocks, so a run of likes and hides cannot make a batch look empty.
+  var MAX_BLOCKS = 60;
   Thread.prototype.load = function (fresh) {
     var self = this;
     if (!this.target || utf8(this.target).length > 200) { this.say("This target is empty or longer than 200 bytes."); return Promise.resolve(); }
-    this.say("Reading notes\u2026");
+    this.say("Reading notes…");
     var start = fresh
-      ? this.call("eth_call", [{ to: CONFIG.address, data: SEL_TARGET + this.hash.slice(2) }, "latest"]).then(function (r) { return parseInt(r.slice(66, 130), 16); })
+      ? this.call("eth_call", [{ to: CONFIG.address, data: SEL_TARGET + this.hash.slice(2) }, "latest"]).then(function (r) { var b = parseInt(r.slice(66, 130), 16); self.never = b === 0; return b; })
       : Promise.resolve(this.next);
-    if (fresh) this.notes = [];
-    var got = 0;
+    var got = 0, blocks = 0, fetched = [];
     function step(block) {
-      if (!block || got >= PAGE) { self.next = block; return; }
+      if (!block || got >= PAGE || blocks >= MAX_BLOCKS) { self.next = block; return; }
+      blocks++;
       var h = "0x" + block.toString(16);
       return self.call("eth_getLogs", [{ address: CONFIG.address, fromBlock: h, toBlock: h, topics: [TOPIC, null, null, self.hash] }]).then(function (logs) {
         var ns = logs.map(decodeNote).sort(function (a, b) { return a.logIndex - b.logIndex; });
         if (!ns.length) { self.next = 0; return; }
-        ns.forEach(function (n) { if (!self.notes.some(function (o) { return o.id === n.id; })) { self.notes.push(n); got++; } });
-        return step(ns[0].prevBlock);
+        ns.forEach(function (n) { fetched.push(n); if (n.kind === 0) got++; });
+        return step(ns[0].prevBlock < block ? ns[0].prevBlock : 0);
       });
     }
-    return start.then(step).then(function () { self.say(""); self.render(); }, function (e) { self.say("Unable to read notes: " + e.message); });
+    return start.then(step).then(function () {
+      var have = fresh ? [] : self.notes;
+      fetched.forEach(function (n) { if (!have.some(function (o) { return o.id === n.id; })) have.push(n); });
+      self.notes = have;
+      self.say(""); self.render();
+    }, function (e) { self.say("Unable to read notes: " + e.message); });
   };
 
   Thread.prototype.say = function (msg) { if (this.status) this.status.textContent = msg; };
 
   Thread.prototype.render = function () {
-    var self = this, root = this.root;
-    root.classList.add("sn");
-    root.textContent = "";
+    var self = this;
     var byId = {}, likes = {}, liked = {}, hidden = {}, top = [], replies = {};
     this.notes.forEach(function (n) { byId[n.id] = n; });
     this.notes.forEach(function (n) {
@@ -156,27 +181,50 @@
     });
     this.notes.slice().sort(function (a, b) { return a.block - b.block || a.logIndex - b.logIndex; }).forEach(function (n) {
       if (n.kind !== 0 || hidden[n.id]) return;
-      if (n.parent !== ZERO && byId[n.parent]) (replies[n.parent] = replies[n.parent] || []).push(n); else top.push(n);
+      // Nest only under a parent that is shown; a reply to a hidden or unloaded note stays at the top.
+      var p = n.parent !== ZERO ? byId[n.parent] : null;
+      if (p && p.kind === 0 && !hidden[p.id]) (replies[n.parent] = replies[n.parent] || []).push(n); else top.push(n);
     });
     top.reverse();
     var count = this.notes.filter(function (n) { return n.kind === 0 && !hidden[n.id]; }).length;
-    root.appendChild(el("p", "sn-meta", count ? count + (count === 1 ? " note" : " notes") + " about " + this.target : "No notes about " + this.target + " yet."));
+    this.head.textContent = count ? count + (count === 1 ? " note" : " notes") + " about " + this.target
+      : this.never ? "No notes about " + this.target + " yet."
+      : this.next ? "No visible notes about " + this.target + " in this batch."
+      : this.next === 0 ? "No visible notes about " + this.target + "." : "";
     function item(n) {
       var li = el("li");
-      li.appendChild(el("div", "sn-meta", short(n.author) + " \u00b7 block " + n.block));
+      li.appendChild(el("div", "sn-meta", short(n.author) + " · block " + n.block));
       li.appendChild(el("p", "sn-text", n.text));
       var lc = Object.keys(likes[n.id] || {}).length;
       if (lc) li.appendChild(el("div", "sn-meta", lc + (lc === 1 ? " like" : " likes")));
-      var reply = el("button", null, "Reply"); reply.onclick = function () { self.compose(li, n); }; li.appendChild(reply);
-      if (!liked[n.id]) { var like = el("button", null, "Like"); like.onclick = function () { self.send("", n.id, 1, like); }; li.appendChild(like); }
-      if (self.account && self.account === n.author) { var hide = el("button", null, "Hide"); hide.onclick = function () { self.send("", n.id, 2, hide); }; li.appendChild(hide); }
-      if (replies[n.id]) { var ol = el("ol"); replies[n.id].forEach(function (r) { ol.appendChild(item(r)); }); li.appendChild(ol); }
+      var reply = el("button", null, "Reply"); reply.type = "button"; reply.onclick = function () { self.compose(li, n); }; li.appendChild(reply);
+      if (!liked[n.id]) { var like = el("button", null, "Like"); like.type = "button"; like.onclick = function () { self.send("", n.id, 1, like); }; li.appendChild(like); }
+      if (self.account && self.account === n.author) {
+        var hide = el("button", null, "Hide"); hide.type = "button";
+        hide.onclick = function () { self.send("", n.id, 2, hide, n.author); }; li.appendChild(hide);
+      }
+      var kids = el("ol"); li.appendChild(kids);
+      (replies[n.id] || []).forEach(function (r) { kids.appendChild(item(r)); });
+      if (!kids.firstChild) li.removeChild(kids);
       return li;
     }
-    var list = el("ol"); top.forEach(function (n) { list.appendChild(item(n)); }); root.appendChild(list);
-    if (this.next) { var more = el("button", null, "Show older notes"); more.onclick = function () { self.load(false); }; root.appendChild(more); }
-    this.compose(root, null);
-    this.status = el("p", "sn-status"); this.status.setAttribute("role", "status"); root.appendChild(this.status);
+    this.list.textContent = "";
+    top.forEach(function (n) { self.list.appendChild(item(n)); });
+    this.paging.textContent = "";
+    if (this.next) { var more = el("button", null, "Show older notes"); more.type = "button"; more.onclick = function () { self.load(false); }; this.paging.appendChild(more); }
+    this.walletLine.textContent = "";
+    var eth = window.ethereum;
+    if (this.account) this.walletLine.textContent = "Wallet " + short(this.account) + ". Hide appears on your own notes.";
+    else if (eth && eth.request) {
+      var connect = el("button", null, "Connect wallet"); connect.type = "button";
+      connect.onclick = function () {
+        connect.disabled = true;
+        eth.request({ method: "eth_requestAccounts" }).then(function (a) { self.setAccount(a); self.say(""); },
+          function (e) { connect.disabled = false; self.say(e && e.code === 4001 ? "You rejected the request in your wallet." : "Unable to connect: " + ((e && e.message) || e)); });
+      };
+      this.walletLine.appendChild(connect);
+      this.walletLine.appendChild(document.createTextNode(" to like, reply and hide your own notes."));
+    }
   };
 
   Thread.prototype.compose = function (host, parent) {
@@ -194,7 +242,8 @@
       e.preventDefault();
       if (!ta.value.trim()) { self.say("Write something before posting."); ta.focus(); return; }
       if (utf8(ta.value).length > 4000) { self.say("A note can hold up to 4000 bytes."); return; }
-      self.send(ta.value, parent ? parent.id : ZERO, 0, btn);
+      var sent = ta.value;
+      self.send(sent, parent ? parent.id : ZERO, 0, btn, null, function () { if (ta.value === sent) ta.value = ""; });
     };
     host.appendChild(form);
     if (parent) ta.focus();
@@ -202,7 +251,8 @@
 
   // Asks the wallet to send post(text, target, parent, kind) to this contract, then reports what
   // the receipt shows.
-  Thread.prototype.send = function (text, parent, kind, btn) {
+  // A hide passes the note's author: the wallet's account must be that author before anything is sent.
+  Thread.prototype.send = function (text, parent, kind, btn, author, onPosted) {
     var self = this, eth = window.ethereum;
     if (!eth) { this.say("Posting needs a browser wallet. Reading works without one."); return; }
     var chainHex = "0x" + CONFIG.chainId.toString(16);
@@ -221,6 +271,7 @@
     }
     eth.request({ method: "eth_requestAccounts" }).then(function (accs) {
       self.account = (accs[0] || "").toLowerCase();
+      if (author && self.account !== author) throw new Error("the connected account " + short(self.account || "0x") + " is not this note's author, so it cannot hide it");
       return ensureChain();
     }).then(function () {
       self.say("Confirm the note in your wallet.");
@@ -243,7 +294,10 @@
       return self.load(true).then(function () {
         if (r.status !== "0x1") self.say("The transaction failed in block " + block + ". Nothing was posted.");
         else if (!note) self.say("The transaction was included in block " + block + " but posted no note.");
-        else self.say("Posted in block " + block + ", note " + short(note.topics[1]) + ".");
+        else {
+          if (onPosted) onPosted();
+          self.say((kind === 1 ? "Like" : kind === 2 ? "Hide" : "Note") + " posted in block " + block + ", note " + short(note.topics[1]) + ".");
+        }
       });
     }).catch(function (e) {
       self.say(e && e.code === 4001 ? "You rejected the request in your wallet." : "Unable to post: " + ((e && e.message) || e));

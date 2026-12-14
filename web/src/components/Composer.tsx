@@ -1,6 +1,8 @@
-import { useId, useState } from "react";
+import { useContext, useId, useRef, useState } from "react";
 import { byteLength, ZERO32, type Note } from "../lib/thread";
 import { useNoteTx } from "../lib/useNoteTx";
+import { ThreadReport } from "../lib/thread-report";
+import { openConnect } from "../wallet/ConnectSheet";
 import { TxStatus } from "./TxStatus";
 import { Name } from "./Name";
 
@@ -8,7 +10,9 @@ import { Name } from "./Name";
 export function Composer({ target, parent, onDone, autoFocus }: { target: string; parent?: Note; onDone?: () => void; autoFocus?: boolean }) {
   const id = useId();
   const [text, setText] = useState("");
-  const tx = useNoteTx();
+  const report = useContext(ThreadReport);
+  const tx = useNoteTx(parent ? report : undefined);
+  const connectBtn = useRef<HTMLButtonElement>(null);
   const bytes = byteLength(text);
   const tooLong = bytes > 4000;
   const empty = text.trim() === "";
@@ -27,7 +31,14 @@ export function Composer({ target, parent, onDone, autoFocus }: { target: string
         </button>
         <span id={`${id}-count`} className={`meta num${tooLong ? " error" : ""}`}>{bytes} / 4000 bytes</span>
       </div>
-      <p id={`${id}-help`} className="meta">{tx.blocker || "Posting costs gas and the note is public forever."}</p>
+      {tx.connected ? (
+        <p id={`${id}-help`} className="meta">{tx.blocker || "Posting costs gas and the note is public forever."}</p>
+      ) : (
+        <p id={`${id}-help`} className="meta composer-connect">
+          <button ref={connectBtn} type="button" className="secondary" onClick={() => openConnect(connectBtn.current)}>Connect wallet</button>
+          <span>to post. Posting costs gas and the note is public forever.</span>
+        </p>
+      )}
       <TxStatus state={tx.state} />
     </form>
   );

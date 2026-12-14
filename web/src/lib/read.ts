@@ -25,14 +25,21 @@ export function toNote(log: { args: Record<string, unknown>; blockNumber: bigint
   };
 }
 
-/** Reads blocks from `start` backwards until `limit` notes are collected or the history ends. */
+/** Blocks one page may read. A run of likes and hides keeps walking up to this many, so a page is rarely empty. */
+export const MAX_BLOCKS = 60;
+
+/**
+ * Reads blocks from `start` backwards until `limit` kind-0 notes are collected, `MAX_BLOCKS` blocks
+ * have been read, or the history ends. Every kind is returned; only kind 0 counts toward `limit`.
+ */
 export async function walk(
   client: PublicClient, address: Address, abi: Abi, start: bigint, pointer: Pointer, limit: number, hash?: `0x${string}`,
 ): Promise<Page> {
   const event = noteEvent(abi);
   const notes: Note[] = [];
   let block = start;
-  while (block > 0n && notes.length < limit) {
+  let posts = 0;
+  for (let reads = 0; block > 0n && posts < limit && reads < MAX_BLOCKS; reads++) {
     const logs = await client.getLogs({
       address, event, fromBlock: block, toBlock: block, strict: true,
       ...(hash ? { args: { targetHash: hash } } : {}),
@@ -40,6 +47,7 @@ export async function walk(
     const ns = logs.map((l) => toNote(l as never)).sort((a, b) => a.logIndex - b.logIndex);
     if (!ns.length) return { notes, next: 0n }; // a pointer with no logs: stop rather than loop
     notes.push(...ns);
+    posts += ns.filter((n) => n.kind === 0).length;
     const prev = ns[0][pointer];
     if (prev >= block) return { notes, next: 0n }; // pointers only go back; never loop
     block = prev;

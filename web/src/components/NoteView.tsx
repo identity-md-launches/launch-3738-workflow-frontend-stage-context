@@ -1,15 +1,16 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { useAccount } from "wagmi";
 import type { ThreadItem } from "../lib/thread";
 import { useNoteTx } from "../lib/useNoteTx";
 import { Composer } from "./Composer";
 import { Name } from "./Name";
 import { TxStatus } from "./TxStatus";
+import { ThreadReport } from "../lib/thread-report";
 
 export function NoteView({ item }: { item: ThreadItem }) {
   const { note, likes, likedByMe, replies } = item;
   const { address } = useAccount();
-  const tx = useNoteTx();
+  const tx = useNoteTx(useContext(ThreadReport));
   const [replying, setReplying] = useState(false);
   const mine = !!address && address.toLowerCase() === note.author.toLowerCase();
   return (

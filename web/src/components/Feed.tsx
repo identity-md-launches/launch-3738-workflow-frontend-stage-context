@@ -37,8 +37,10 @@ export function Feed() {
   if (lastQ.isLoading || pages.isLoading) return <p className="meta" role="status">Reading notes…</p>;
   return (
     <>
-      {last === 0n || shown.length === 0 ? (
+      {last === 0n ? (
         <p className="empty">No notes have been posted anywhere yet.</p>
+      ) : shown.length === 0 ? (
+        <p className="empty">{pages.hasNextPage ? "No visible notes in this batch." : "No visible notes."}</p>
       ) : (
         <ol className="notes">
           {shown.map((n) => (

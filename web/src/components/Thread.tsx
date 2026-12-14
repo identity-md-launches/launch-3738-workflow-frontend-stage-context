@@ -1,10 +1,14 @@
+import { useState } from "react";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { useAccount, usePublicClient, useReadContract } from "wagmi";
 import { useApp } from "../app-context";
 import { targetHash, walk } from "../lib/read";
 import { buildThread, type Note } from "../lib/thread";
+import type { TxState } from "../lib/useNoteTx";
+import { ThreadReport } from "../lib/thread-report";
 import { Composer } from "./Composer";
 import { NoteView } from "./NoteView";
+import { TxStatus } from "./TxStatus";
 
 const PAGE = 25;
 
@@ -35,8 +39,10 @@ export function Thread({ target }: { target: string }) {
   const seen = new Map<string, Note>();
   for (const p of pages.data?.pages ?? []) for (const n of p.notes) seen.set(n.id, n);
   const { items } = buildThread([...seen.values()], me);
+  const [latest, setLatest] = useState<TxState>({ phase: "idle" });
 
   return (
+    <ThreadReport.Provider value={setLatest}>
     <div className="thread">
       <Composer target={target} />
       <AuthorLine />
@@ -46,8 +52,10 @@ export function Thread({ target }: { target: string }) {
         </p>
       ) : stats.isLoading || pages.isLoading ? (
         <p className="meta" role="status">Reading notes…</p>
-      ) : items.length === 0 ? (
+      ) : last === 0n ? (
         <p className="empty">No notes about this contract yet. Yours would be the first.</p>
+      ) : items.length === 0 ? (
+        <p className="empty">{pages.hasNextPage ? "No visible notes in this batch." : "No visible notes."}</p>
       ) : (
         <ol className="notes">{items.map((it) => <NoteView key={it.note.id} item={it} />)}</ol>
       )}
@@ -56,7 +64,12 @@ export function Thread({ target }: { target: string }) {
           {pages.isFetchingNextPage ? "Reading…" : "Show older notes"}
         </button>
       )}
+      <div className="thread-status">
+        {latest.phase !== "idle" && <span className="meta">Latest reply, like or hide:</span>}
+        <TxStatus state={latest} />
+      </div>
     </div>
+    </ThreadReport.Provider>
   );
 }
 
