@@ -1,0 +1,127 @@
+{
+  "version": 1,
+  "launchId": "6a5f66f0-bb18-4f9b-ad51-93d142f1b17b",
+  "chainId": 1,
+  "sourceCommit": "ed0e912ab26ecf1e1ef9d6695e7958cbc0734e2e",
+  "attestationHash": "4455ac799b9ef2f4a1e83e73e6ba4af61115ef2cde83ab9e4232311319fd457a",
+  "contracts": [
+    {
+      "name": "Sidenotes",
+      "address": "0x6225e2eacdf209fa4c28c14e645135176b805898",
+      "abiHash": "2f28721bbc282b85f8d5207637b2592c5e9856d9a71429956e292b27616962aa",
+      "abiPath": "abi/Sidenotes.json"
+    }
+  ],
+  "assets": [
+    {
+      "path": "Sidenotes.sol",
+      "sha256": "831022c8a5b89058331bd50a9181648b21a4bd189c8c77a081cdc1999660b466"
+    },
+    {
+      "path": "abi/Sidenotes.json",
+      "sha256": "eac3ff9ba0222c1490bcd6e4f1ee5e5f9a05f458e1fd9bdfd3c74644ecd87661"
+    },
+    {
+      "path": "assets/ccip-Ct788zaK.js",
+      "sha256": "336abbfee1918030df7219cb5ba292bc2ace28c3078b04519964c22e7aabc0f8"
+    },
+    {
+      "path": "assets/clsx.m-DHulAg21.js",
+      "sha256": "fb137b760bacfb05fc2eacfee16f7954a01bd739c1846a2efd5ea53e24f454e1"
+    },
+    {
+      "path": "assets/dist-C3dercxN.js",
+      "sha256": "baf6db1bbf828c711509fd1632a38b230eeb2da9d36d15b8c12d1d097ab80ef7"
+    },
+    {
+      "path": "assets/index-Bg5Bl-AI.js",
+      "sha256": "df218588d1da368c7dce43d65ec119a7efb11eb409b02811c1ae3e7c28d9b8e8"
+    },
+    {
+      "path": "assets/index-Bsk9Y9cY.css",
+      "sha256": "a2273eec75538bb4614f01225c8c9232148106ccf2634a9d3a069070448e96e9"
+    },
+    {
+      "path": "assets/index-D8ARW5T0.js",
+      "sha256": "9011cfbb9e17bcd587f33313cdfa2d63a1feffaf122f8d4b5def20b1eac7a51d"
+    },
+    {
+      "path": "favicon.svg",
+      "sha256": "306bd4799a02d99cce6c96784da7430908c7016c7c939380c99e7a5e367d60dd"
+    },
+    {
+      "path": "index.html",
+      "sha256": "7a1118e3f4888283d63f71f456a9f3d5c0d53f22f3f6f68d03024b223d7c9311"
+    },
+    {
+      "path": "og.png",
+      "sha256": "5477234db1250be2437e312c63c30300e201d37cd6d2b0690c43538a3133f186"
+    },
+    {
+      "path": "sidenotes.js",
+      "sha256": "c21e687b84015ab651c4e391bbf35b9f987d660d50cd47e7c9724292935ce293"
+    }
+  ],
+  "network": {
+    "chainId": 1,
+    "name": "Ethereum",
+    "testnet": false,
+    "rpcUrls": [
+      "https://ethereum-rpc.publicnode.com",
+      "https://eth.drpc.org"
+    ],
+    "explorer": "https://etherscan.io",
+    "nativeCurrency": {
+      "name": "Ether",
+      "symbol": "ETH",
+      "decimals": 18
+    },
+    "faucets": [],
+    "uniswapV4": {
+      "poolManager": "0x000000000004444c5dc75cb358380d2e3de08a90",
+      "universalRouter": "0x66a9893cc07d91d95644aedd05d03f95e1dba8af",
+      "quoter": "0x52f0e24d1c21c8a0cb1e5a5dd6198556bd9e1203",
+      "stateView": "0x7ffe42c4a5deea5b0fec41c94c136cf115597227",
+      "positionManager": "0xbd216513d74c8cf14cf4747e6aaa6420ff64ee9e",
+      "permit2": "0x000000000022d473030f116ddee9f6b43ac78ba3"
+    },
+    "pairToken": {
+      "address": "0xd34a99bc0f67ae1bbd63c660e6d0b0dd03e263b7",
+      "symbol": "IMD",
+      "name": "Identity.md",
+      "decimals": 18
+    },
+    "otherPairTokens": [
+      {
+        "id": "fwa",
+        "address": "0xa0df17b5ac76ababa36e1450e2cbcd18a620c845",
+        "symbol": "FWA",
+        "name": "Fake World Assets",
+        "decimals": 18
+      },
+      {
+        "id": "imdusd",
+        "address": "0x61aaf8a992a3143e2b0c9cb0030b9fe702854a25",
+        "symbol": "imdUSD",
+        "name": "imdUSD",
+        "decimals": 18
+      }
+    ]
+  },
+  "walletAddChain": {
+    "chainId": "0x1",
+    "chainName": "Ethereum",
+    "rpcUrls": [
+      "https://ethereum-rpc.publicnode.com",
+      "https://eth.drpc.org"
+    ],
+    "nativeCurrency": {
+      "name": "Ether",
+      "symbol": "ETH",
+      "decimals": 18
+    },
+    "blockExplorerUrls": [
+      "https://etherscan.io"
+    ]
+  }
+}

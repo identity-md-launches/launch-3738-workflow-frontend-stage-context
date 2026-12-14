@@ -1,0 +1,29 @@
+{
+  "chainId": 1,
+  "repoUrl": "https://github.com/identity-md-launches/launch-3737-workflow-contract-stage-context",
+  "version": 1,
+  "launchId": "6a5f66f0-bb18-4f9b-ad51-93d142f1b17b",
+  "manifest": {
+    "kind": "evm_contracts",
+    "notes": "Sidenotes is an immutable, ownerless index of public notes stored in events, supporting direct and signed posts. Its implicit nonpayable constructor takes no arguments and requires no initialization or external deployment dependencies. Source: src/Sidenotes.sol. ABI: docs/abi/Sidenotes.json.",
+    "contracts": [
+      {
+        "contract": "Sidenotes",
+        "constructorArgs": []
+      }
+    ]
+  },
+  "contracts": [
+    {
+      "name": "Sidenotes",
+      "txHash": "0x051d9eb84f963f1815158238a202d38e7eeb2c20c9fbc9b1d62ea174f7ef07f9",
+      "abiHash": "2f28721bbc282b85f8d5207637b2592c5e9856d9a71429956e292b27616962aa",
+      "address": "0x6225e2eacdf209fa4c28c14e645135176b805898",
+      "blockNumber": 26631398,
+      "creationCodeHash": "a9918995099dacb6248232d1e76bc474ce88a78916bb63bd22e762550174a422"
+    }
+  ],
+  "sourceCommit": "ed0e912ab26ecf1e1ef9d6695e7958cbc0734e2e",
+  "abiInstructions": "Build ABIs from this exact source commit; compare canonicalKeccak(abi) with abiHash. Verify deployed code on the stated chain before enabling transactions.",
+  "attestationHash": "4455ac799b9ef2f4a1e83e73e6ba4af61115ef2cde83ab9e4232311319fd457a"
+}
