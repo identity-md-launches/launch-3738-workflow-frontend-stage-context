@@ -141,6 +141,8 @@
     this.times = {}; // block -> unix seconds
     this.flash = null; // { at: note id or "top", text, hash, error }: one line next to what changed
     this.est = {}; // estimate cache: kind|bytes -> gas
+    this.quotes = []; // shown cost lines: { node, refresh } re-priced in place when gas prices expire
+    this.seq = 0; // number of the newest action (post, reply, like, hide or opening a reply box)
     // The composer and status stay mounted; a read replaces only the heading, list, paging and wallet line.
     root.classList.add("sn");
     root.textContent = "";
@@ -158,7 +160,17 @@
     }
     this.render();
     this.load(true);
+    // Quotes say "right now": re-price them when the cached gas price expires and when the tab
+    // comes back. Only the text of each quote changes, so drafts and focus stay as they are.
+    setInterval(function () { self.refreshQuotes(); }, 15000);
+    document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") self.refreshQuotes(); });
+    window.addEventListener("focus", function () { self.refreshQuotes(); });
   }
+  Thread.prototype.quote = function (node, refresh, later) { this.quotes.push({ node: node, refresh: refresh }); if (!later) refresh(); };
+  Thread.prototype.refreshQuotes = function () {
+    this.quotes = this.quotes.filter(function (q) { return q.node.isConnected; });
+    this.quotes.forEach(function (q) { q.refresh(); });
+  };
   Thread.prototype.call = function (m, p) { return rpcCall(this.rpc, m, p); };
   Thread.prototype.setAccount = function (accs) {
     this.account = accs && accs[0] ? String(accs[0]).toLowerCase() : null;
@@ -237,20 +249,28 @@
     this.timing = true;
     Promise.all(need.map(function (b) {
       return self.call("eth_getBlockByNumber", ["0x" + b.toString(16), false]).then(function (blk) { if (blk) self.times[b] = parseInt(blk.timestamp, 16); }, function () {});
-    })).then(function () { self.timing = false; if (need.some(function (b) { return self.times[b]; })) self.render(); });
+    })).then(function () { self.timing = false; self.fillTimes(); });
+  };
+  // Writes known block times into the shown notes in place, so an open reply box keeps its draft.
+  Thread.prototype.fillTimes = function () {
+    var self = this, spans = this.list.querySelectorAll("[data-sn-block]");
+    for (var i = 0; i < spans.length; i++) {
+      var t = self.times[spans[i].getAttribute("data-sn-block")];
+      if (t) spans[i].textContent = ago(t);
+    }
   };
 
   // Shared across embeds on a page: gas price for 30 s, ETH/USD for 60 s (null when it cannot be read).
   var priceCache = { gas: null, gasAt: 0, usd: null, usdAt: 0 };
   Thread.prototype.prices = function () {
     var self = this, now = Date.now();
-    if (!priceCache.gas || now - priceCache.gasAt > 30000) {
+    if (!priceCache.gas || now - priceCache.gasAt >= 30000) {
       priceCache.gasAt = now;
       priceCache.gas = this.call("eth_gasPrice", []).then(function (g) { return BigInt(g); }, function (e) { priceCache.gas = null; throw e; });
     }
     var gas = priceCache.gas;
     var f = CONFIG.priceFeed;
-    if (!priceCache.usd || now - priceCache.usdAt > 60000) {
+    if (!priceCache.usd || now - priceCache.usdAt >= 60000) {
       priceCache.usdAt = now;
       priceCache.usd = !f ? Promise.resolve(null) : Promise.all([
           this.call("eth_call", [{ to: f.address, data: "0x7284e416" }, "latest"]), // description()
@@ -295,19 +315,19 @@
     function item(n) {
       var li = el("li");
       var meta = el("div", "sn-meta", short(n.author) + " · ");
-      var when = el("span", null, self.times[n.block] ? ago(self.times[n.block]) : "\u2026"); when.title = "Block " + n.block;
+      var when = el("span", null, self.times[n.block] ? ago(self.times[n.block]) : "\u2026"); when.title = "Block " + n.block; when.setAttribute("data-sn-block", String(n.block));
       meta.appendChild(when); li.appendChild(meta);
       li.appendChild(el("p", "sn-text", n.text));
       var lc = Object.keys(likes[n.id] || {}).length;
       if (lc) li.appendChild(el("div", "sn-meta", lc + (lc === 1 ? " like" : " likes")));
-      var reply = el("button", null, "Reply"); reply.type = "button"; reply.onclick = function () { self.compose(li, n); }; li.appendChild(reply);
+      var reply = el("button", null, "Reply"); reply.type = "button"; reply.onclick = function () { self.seq++; self.clearFlash(); self.compose(li, n); }; li.appendChild(reply);
       if (!liked[n.id]) { var like = el("button", null, "Like"); like.type = "button"; like.onclick = function () { self.send("", n.id, 1, like); }; li.appendChild(like); }
       if (self.account && self.account === n.author) {
         var hide = el("button", null, "Hide"); hide.type = "button";
         hide.onclick = function () { self.send("", n.id, 2, hide, n.author); }; li.appendChild(hide);
       }
       var c = el("span", "sn-cost"); if (!liked[n.id] || self.account === n.author) li.appendChild(c);
-      self.cost(1, "", n.id, function (line) { c.textContent = line ? (self.account === n.author ? " Like or hide: " : " Like: ") + line[0].toLowerCase() + line.slice(1) : ""; });
+      self.quote(c, function () { self.cost(1, "", n.id, function (line) { c.textContent = line ? (self.account === n.author ? " Like or hide: " : " Like: ") + line[0].toLowerCase() + line.slice(1) : ""; }); });
       if (self.flash && self.flash.at === n.id) li.appendChild(self.flashEl());
       var kids = el("ol"); li.appendChild(kids);
       (replies[n.id] || []).forEach(function (r) { kids.appendChild(item(r)); });
@@ -347,12 +367,28 @@
     var est = el("span", "sn-cost");
     var cost = el("p", "sn-meta", "Posting costs gas and the note is public forever.");
     form.appendChild(label); form.appendChild(ta); form.appendChild(btn); form.appendChild(est); form.appendChild(cost);
-    var timer = null;
-    function estimate() { self.cost(0, ta.value || "Write a note", parent ? parent.id : ZERO, function (line) { est.textContent = line; }); }
-    ta.oninput = function () { clearTimeout(timer); timer = setTimeout(estimate, 400); };
+    var timer = null, ask = 0;
+    // The shown quote always belongs to the current draft: while a new estimate is pending the old
+    // line is cleared and Post waits, so the wallet never opens beside another draft's cost.
+    function hold(on) { btn.__held = on; btn.disabled = on || !!btn.__sending; }
+    function estimate() {
+      var mine = ++ask;
+      self.cost(0, ta.value || "Write a note", parent ? parent.id : ZERO, function (line) {
+        if (mine !== ask) return;
+        est.textContent = line; hold(false);
+      });
+    }
+    ta.oninput = function () {
+      clearTimeout(timer); ask++;
+      est.textContent = "Estimating gas\u2026"; hold(true);
+      timer = setTimeout(estimate, 400);
+    };
+    est.textContent = "Estimating gas\u2026"; hold(true);
     estimate();
+    this.quote(est, function () { if (!btn.__held) estimate(); }, true);
     form.onsubmit = function (e) {
       e.preventDefault();
+      if (btn.__held) return;
       if (!ta.value.trim()) { self.say("Write something before posting."); ta.focus(); return; }
       if (utf8(ta.value).length > 4000) { self.say("A note can hold up to 4000 bytes."); return; }
       var sent = ta.value;
@@ -370,9 +406,10 @@
     // Where the outcome shows: under the liked or replied-to note, or above the list for a new note or a hide.
     at = at || (kind === 1 ? parent : "top");
     this.clearFlash(); // a new action clears any earlier error or result
+    var mine = ++this.seq;
     if (!eth) { this.say("Posting needs a browser wallet. Reading works without one."); return; }
     var chainHex = "0x" + CONFIG.chainId.toString(16);
-    btn.disabled = true;
+    btn.__sending = true; btn.disabled = true;
     function ensureChain() {
       return eth.request({ method: "eth_chainId" }).then(function (c) {
         if (parseInt(c, 16) === CONFIG.chainId) return;
@@ -413,13 +450,15 @@
         else if (!note) self.show(at, "The transaction was included in block " + block + " but posted no note.", r.transactionHash, true);
         else {
           if (onPosted) onPosted();
-          self.show(at, kind === 1 ? "Liked" : kind === 2 ? "Hidden" : "Posted", r.transactionHash, false);
+          self.show(at, "Posted", r.transactionHash, false);
         }
       });
     }).catch(function (e) {
+      // A late error from an older request never shows beside a newer action's outcome.
+      if (mine !== self.seq) return;
       self.say("");
       self.show(at, e && e.code === 4001 ? "You rejected the request in your wallet. Nothing was sent." : "Unable to post: " + ((e && e.message) || e), null, true);
-    }).then(function () { btn.disabled = false; });
+    }).then(function () { btn.__sending = false; btn.disabled = !!btn.__held; });
   };
 
   function init() {

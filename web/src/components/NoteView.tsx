@@ -1,7 +1,10 @@
 import { useContext, useState } from "react";
 import { useAccount } from "wagmi";
 import type { ThreadItem } from "../lib/thread";
-import { useNoteTx, type TxState } from "../lib/useNoteTx";
+import { useClearOnAction, useNoteTx, type TxState } from "../lib/useNoteTx";
+import { announceAction } from "../lib/action-bus";
+
+const REPLY = Symbol("reply");
 import { Composer } from "./Composer";
 import { Name } from "./Name";
 import { TxStatus } from "./TxStatus";
@@ -21,6 +24,8 @@ export function NoteView({ item }: { item: ThreadItem }) {
     if (s.phase === "done" && s.kind === 2) toThread(s);
   };
   const tx = useNoteTx(report);
+  // An error under this note clears when any other action starts, opening a reply box included.
+  useClearOnAction(() => setShown((s) => (s.phase === "failed" ? { phase: "idle" } : s)));
   const [replying, setReplying] = useState(false);
   const mine = !!address && address.toLowerCase() === note.author.toLowerCase();
   return (
@@ -28,7 +33,7 @@ export function NoteView({ item }: { item: ThreadItem }) {
       <div className="meta"><Name address={note.author} /> · <When block={note.block} /></div>
       <p className="note-text">{note.text}</p>
       <div className="actions">
-        <button className="link-btn" aria-expanded={replying} onClick={() => setReplying((r) => !r)}>Reply</button>
+        <button className="link-btn" aria-expanded={replying} onClick={() => { announceAction(REPLY); setReplying((r) => !r); }}>Reply</button>
         <button className="link-btn" disabled={!tx.ready || tx.busy || likedByMe} title={tx.blocker || undefined}
           onClick={() => tx.send("post", ["", note.target, note.id, 1])}>
           {likedByMe ? "Liked" : "Like"}{likes ? ` · ${likes}` : ""}

@@ -40,7 +40,6 @@ export function App() {
               : <><span className="num">{count.shown}</span> {count.shown === 1 ? "note" : "notes"} about this contract {count.more ? "shown so far" : "so far"}</>}
           </p>
           <Thread target={target} onCount={setCount} />
-          <p className="example-note">A working example: the thread whose target is this contract's address, <span className="mono break">{target}</span>. Notes cost gas and are public forever.</p>
         </section>
 
         <section aria-labelledby="add">
@@ -96,6 +95,7 @@ export function App() {
               Verified on Sourcify: creation and runtime bytecode match. <a href={`https://repo.sourcify.dev/${chain.id}/${address}`} target="_blank" rel="noreferrer">Check verification on Sourcify</a>
             </dd>
           </dl>
+          <p className="example-note">A working example: the thread whose target is this contract's address, <span className="mono break">{target}</span>. Notes cost gas and are public forever.</p>
           <p>No owner, proxy, pause, token or fee, and it accepts no ETH. Text lives only in the <code>Note</code> event. <code>post</code> writes as the sender; <code>postWithSig</code> sends a note someone signed. <code>target</code>, <code>author</code> and <code>lastGlobal</code> return the blocks to read from.</p>
           <SignedPost target={target} />
         </section>

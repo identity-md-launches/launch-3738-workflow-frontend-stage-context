@@ -4,7 +4,7 @@ import { useAccount, useReadContract, useSignTypedData } from "wagmi";
 import { useApp } from "../app-context";
 import { byteLength, ZERO32 } from "../lib/thread";
 import { explainError, useClearOnAction, useNoteTx } from "../lib/useNoteTx";
-import { announceAction } from "../lib/action-bus";
+import { announceAction, latestAction } from "../lib/action-bus";
 import { TxStatus } from "./TxStatus";
 
 const TYPES = {
@@ -39,7 +39,7 @@ export function SignedPost({ target }: { target: string }) {
 
   async function sign() {
     if (!address || !author) return;
-    announceAction(SIGN); setSignError(""); setOut("");
+    const mine = announceAction(SIGN); setSignError(""); setOut("");
     const deadline = BigInt(Math.floor(Date.now() / 1000) + 86_400);
     try {
       const signature = await signTypedDataAsync({
@@ -49,7 +49,7 @@ export function SignedPost({ target }: { target: string }) {
       });
       const signed: Signed = { author: address, text, target, parent: ZERO32, kind: 0, deadline: deadline.toString(), signature };
       setOut(JSON.stringify(signed, null, 2));
-    } catch (e) { setSignError(explainError(e)); }
+    } catch (e) { if (latestAction() === mine) setSignError(explainError(e)); }
   }
 
   function parse(): Signed | null {
@@ -65,8 +65,7 @@ export function SignedPost({ target }: { target: string }) {
       <summary>Sign a note for someone else to send</summary>
       <p>This lets a sponsor pay the gas: you sign a note for free, and someone else sends it to the contract.</p>
       <p>
-        <code>postWithSig</code> lets anyone send a note you signed and pay its gas. Signing costs nothing. The signature uses your
-        current nonce and expires in 24 hours; post anything else first and it stops working.
+        The signature uses your current nonce and expires in 24 hours; post anything else first and it stops working.
       </p>
       <label htmlFor={`${id}-t`}>Note to sign</label>
       <textarea id={`${id}-t`} rows={2} value={text} onChange={(e) => setText(e.target.value)} />

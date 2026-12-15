@@ -48,7 +48,10 @@ const short = (h: string) => `${h.slice(0, 6)}…${h.slice(-4)}`;
 export function targetLabel(target: string, contractTarget: string, explorer: string): TargetLabel {
   const t = target.trim().toLowerCase();
   const title = target;
-  if (t === contractTarget.toLowerCase()) return { label: "this contract", title };
+  if (t === contractTarget.toLowerCase()) {
+    const own = /^eip155:\d+:(0x[0-9a-f]{40})$/.exec(t);
+    return own ? { label: "this contract", href: `${explorer}/address/${own[1]}`, title } : { label: "this contract", title };
+  }
   const site = /^https:\/\/([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.imd\.site$/.exec(t);
   if (site) return { label: site[1], href: `https://${site[1]}.imd.site`, title };
   const job = /^imd:job:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-z-]{1,64})$/.exec(t);

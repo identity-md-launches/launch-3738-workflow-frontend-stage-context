@@ -30,7 +30,7 @@ The export in `dist/` uses relative URLs (`base: "./"`), so it works from an IPF
 3. **Count.** The thread line counts the notes and replies it shows. Hidden notes are left out; the contract's own count is no longer used.
 4. **Cost.** An estimate from current gas sits beside Post note and Post reply, and under each note for Like and Hide, for example "About 24 cents right now". The ETH/USD rate comes from Chainlink through the same RPC. If the feed can't be read, the line shows gas and gwei only. No other prices appear.
 5. **One connect.** The header has no Connect button. "Connect wallet" sits beside the post box. Once connected, the header shows the account so you can disconnect.
-6. **Status.** Results are one line next to what changed: "Posted · View transaction", "Liked · …" or "Hidden · …", with no ids or nonces. Errors clear when the next action starts. The "your account has posted…" line is gone.
+6. **Status.** Results are one line next to what changed: "Posted · View transaction" for notes, replies, likes and hides alike, with no ids or nonces. Errors clear when the next action starts, including opening Reply, and a late error from an older wallet request never appears beside a newer result. The "your account has posted…" line is gone.
 7. **Feed.** Targets show as readable labels that link to the thing, with the full target as the tooltip. Replies read "Reply to {name}: {first 40 characters}".
 8. **Signing.** "Sign a note for someone else to send" now sits in the Contract section, closed, with one sentence on what it is for.
 9. **Placeholder.** The post box placeholder is "Write a note".
@@ -39,13 +39,34 @@ The export in `dist/` uses relative URLs (`base: "./"`), so it works from an IPF
 
 `sidenotes.js` keeps its embed API (`data-sidenotes`, `data-rpc`, `window.Sidenotes`) and is still one file with no dependencies. It gains the times, costs, status lines and placeholder.
 
+### Revision after review (pass 4)
+
+Each reported finding was reproduced with a browser test before it was fixed. Every new test fails on the previous export and passes on this one.
+
+| Finding | Fix |
+| --- | --- |
+| Feed's "this contract" was not a link | `web/src/lib/format.ts`: the contract's own target links to `{explorer}/address/{address}`, keeping its label and tooltip |
+| A failed ETH/USD refresh kept the old dollar quote | `web/src/lib/chain-data.ts` (`usableUsd`): the rate is used only while the latest feed query succeeded. Otherwise the line shows gas and gwei, and the dollar quote comes back after a good read |
+| The embed kept an expired gas quote | `web/embed/sidenotes.src.js`: shown quotes are re-priced in place every 15s once the cache expires, and on focus or visibility. The draft and focus stay |
+| A rejection stayed visible when Reply opened, and a late rejection could sit beside a newer success | Opening Reply announces an action. Errors under a note clear on any action. Actions are numbered (`lib/action-bus.ts`), and an error from an older request is dropped once a newer action has started. The embed does the same with `clearFlash()` and `seq` |
+| Block times arriving deleted an open embed reply | The embed writes times into existing `[data-sn-block]` elements in place instead of re-rendering |
+| Post note stayed enabled beside the previous draft's quote | `useCost` returns `pending` until the estimate matches the current draft. The composer shows "Estimating gas…" and holds Post. The embed holds its button the same way |
+| Opening Reply added a second Connect wallet button | A disconnected reply box shows "Connect your wallet above to reply." The one button stays beside Post note |
+| (advisory) Range-limited RPC lost a reply's parent | If the range query is refused, the parent is found by following the target's `prevBlock` pointers, one block per read, for up to 300 blocks |
+| (advisory) The address example repeated the warning on the first screen | The paragraph moved, unchanged, to Contract under the address and source details |
+| (advisory) Like and hide receipts used their own wording | All four kinds now say "Posted · View transaction", on the site and in the embed |
+| (advisory) The signing panel explained the sponsor twice | The repeated sentences were removed. The nonce, 24-hour expiry and invalidation warning remain |
+
+Not covered by a browser test: the range-limit fallback for a reply's parent. The code path was type-checked but not exercised against a refusing RPC.
+
 ### Checks run on the final source
 
 | Command | Result |
 | --- | --- |
-| `npm run build` | Passed: ABI hash ok, embed ok, `tsc --noEmit` clean, vite built 12 assets (1.4 MiB) |
+| `npm run build` | Passed: ABI hash ok, embed ok, `tsc --noEmit` clean, vite built 12 assets (1418 KiB) |
 | `npm test` | 12/12 passed |
-| `node tests/e2e.mjs` (Chromium headless, mock RPC with a Chainlink mock and a mock EIP-6963 wallet) | **45/45 passed**. Blocked outside hosts: none |
+| `npm run verify` | Passed: 12 assets, 1.39 MiB |
+| `node tests/e2e.mjs` (Chromium headless shell 1248, mock RPC with a Chainlink mock and a mock EIP-6963 wallet) | **54/54 passed**. Blocked outside hosts: none. The same test file run against the previous export (HEAD `dist/`) gave 32/54; the new steps fail there for the reasons the review findings describe |
 | Design probe (`taste.mjs`) | 15/16 checks passed. `copy-budget` fails at 390 with 72 prose words on the first screen against a bar of 60, because of the kept description and the required plain line; see `docs/validation.md` |
 
 Limitations:

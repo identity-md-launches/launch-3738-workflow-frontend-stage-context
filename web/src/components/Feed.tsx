@@ -72,6 +72,9 @@ function Target({ target }: { target: string }) {
     : <span className="target" title={t.title}>{t.label}</span>;
 }
 
+/** Pages of single-block reads (60 blocks each) a parent lookup may follow after a refused range query. */
+const PARENT_PAGES = 5;
+
 /** "{author}: {first 40 characters}" of the note a reply answers, read by id when not already loaded. */
 function Parent({ note, loaded }: { note: Note; loaded?: Note }) {
   const { address: contract, abi, chain } = useApp();
@@ -86,11 +89,23 @@ function Parent({ note, loaded }: { note: Note; loaded?: Note }) {
     staleTime: Infinity,
     queryFn: async () => {
       // A reply carries its parent's target, so the parent lies between that target's first block and the reply.
-      const logs = await client!.getLogs({
-        address: contract, event: noteEvent(abi), args: { id: note.parent, targetHash: note.targetHash } as never,
-        fromBlock: first!, toBlock: note.block, strict: true,
-      });
-      return logs.length ? toNote(logs[0] as never) : null;
+      try {
+        const logs = await client!.getLogs({
+          address: contract, event: noteEvent(abi), args: { id: note.parent, targetHash: note.targetHash } as never,
+          fromBlock: first!, toBlock: note.block, strict: true,
+        });
+        return logs.length ? toNote(logs[0] as never) : null;
+      } catch {
+        // The RPC refused the range: follow the target's prevBlock pointers one block at a time instead.
+        let block = note.block;
+        for (let pages = 0; block > 0n && pages < PARENT_PAGES; pages++) {
+          const page = await walk(client!, contract, abi, block, "prevBlock", Number.MAX_SAFE_INTEGER, note.targetHash);
+          const hit = page.notes.find((n) => n.id === note.parent);
+          if (hit) return hit;
+          block = page.next;
+        }
+        return null;
+      }
     },
   });
   const p = loaded ?? q.data;

@@ -40,7 +40,7 @@ export function useNow() {
 function useGasPrice() {
   const { chain } = useApp();
   const client = usePublicClient({ chainId: chain.id });
-  return useQuery({ queryKey: ["gasPrice"], enabled: !!client, refetchInterval: 30_000, queryFn: () => client!.getGasPrice() });
+  return useQuery({ queryKey: ["gasPrice"], enabled: !!client, refetchInterval: 30_000, refetchOnWindowFocus: true, queryFn: () => client!.getGasPrice() });
 }
 
 /** ETH/USD from the Chainlink feed, or undefined when it cannot be read (then costs show gas and gwei). */
@@ -63,19 +63,29 @@ function useEthUsd() {
   });
 }
 
+/** The ETH/USD value to price with: only while the latest feed read succeeded. A failed refresh drops it. */
+export function usableUsd<T>(q: { status: string; data?: T }): T | undefined {
+  return q.status === "success" ? q.data : undefined;
+}
+
+export type CostQuote = { line: string; pending: boolean };
+
 /**
  * "About 24 cents right now" for post(text, target, parent, kind), estimated from current gas.
  * The estimate is keyed on the text's byte length, so typing does not send a request per key.
+ * `pending` is true while the shown quote does not yet belong to the current arguments: the old
+ * line is cleared at once and the caller holds its action until the new estimate arrives.
  */
-export function useCost(args: { text: string; target: string; parent: `0x${string}`; kind: number } | null) {
+export function useCost(args: { text: string; target: string; parent: `0x${string}`; kind: number } | null): CostQuote {
   const { address: contract, abi, chain } = useApp();
   const client = usePublicClient({ chainId: chain.id });
   const { address } = useAccount();
   const [debounced, setDebounced] = useState(args);
-  const key = args ? `${args.kind}|${args.target}|${byteLength(args.text)}` : "";
+  const keyOf = (a: typeof args) => (a ? `${a.kind}|${a.target}|${a.parent}|${byteLength(a.text)}` : "");
+  const key = keyOf(args);
   useEffect(() => { const t = setTimeout(() => setDebounced(args), 400); return () => clearTimeout(t); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   const gas = useQuery({
-    queryKey: ["estimate", debounced ? `${debounced.kind}|${debounced.target}|${byteLength(debounced.text)}` : "", address ?? ""],
+    queryKey: ["estimate", keyOf(debounced), address ?? ""],
     enabled: !!client && !!debounced,
     staleTime: 60_000,
     retry: 1,
@@ -88,6 +98,10 @@ export function useCost(args: { text: string; target: string; parent: `0x${strin
   });
   const price = useGasPrice();
   const usd = useEthUsd();
-  if (gas.data === undefined || price.data === undefined) return "";
-  return costLine(gas.data, price.data, usd.data);
+  if (!args) return { line: "", pending: false };
+  // The draft changed since the last estimate, or the estimate for it is still loading.
+  if (keyOf(debounced) !== key || gas.isFetching && gas.data === undefined || (gas.isPending && gas.fetchStatus !== "idle"))
+    return { line: "", pending: true };
+  if (gas.data === undefined || price.data === undefined) return { line: "", pending: price.isPending && price.fetchStatus !== "idle" };
+  return { line: costLine(gas.data, price.data, usableUsd(usd)), pending: false };
 }

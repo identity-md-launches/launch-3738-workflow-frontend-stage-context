@@ -49,11 +49,13 @@ The taste probe's contrast check passed at 320, 390 and 1440 px.
 - **Composer**
   - A label, then a 16px textarea with the placeholder "Write a note".
   - A row with "Post note" or "Post reply", the cost estimate (`.cost`) and the byte counter, pushed right.
-  - Disconnected, a secondary "Connect wallet" button follows and opens the sheet.
+  - Disconnected, the top-level post box has a secondary "Connect wallet" button that opens the sheet. It is the page's only connect control. A disconnected reply box shows the helper text "Connect your wallet above to reply." instead, and its draft stays when the wallet connects.
+  - While a new estimate is pending, the old quote is cleared, the row says "Estimating gas…", and Post stays disabled. The wallet only opens beside the quote for the current draft.
   - A reply composer sends its states to its parent note, so the result shows under that note after the reply box closes.
 - **Cost estimate (`Cost`, `lib/chain-data.ts`)**
-  - Gas comes from `estimateContractGas` for the exact `post(...)` call, keyed on byte length and debounced by 400ms.
-  - The price is `eth_gasPrice`, refreshed every 30s.
+  - Gas comes from `estimateContractGas` for the exact `post(...)` call, keyed on kind, target, parent and byte length, and debounced by 400ms.
+  - The price is `eth_gasPrice`, refreshed every 30s and when the tab regains focus.
+  - The dollar rate is used only while the latest feed read succeeded. A failed refresh switches the line to gas and gwei until a later read succeeds.
   - The rate is Chainlink ETH/USD read through the same RPC. The site checks that `description()` is "ETH / USD" and that the answer is under a day old.
   - The line reads "About 24 cents right now", "Less than a cent right now" or "About $1.20 right now".
   - If the feed cannot be read: "About 52,000 gas at 1.23 gwei right now".
@@ -66,7 +68,8 @@ The taste probe's contrast check passed at 320, 390 and 1440 px.
   - Two levels of replies are indented 16px behind a 2px rule. From the third level on, replies are not indented.
 - **Status line (`TxStatus`)**
   - Progress shows as "Checking the transaction…", then "Confirm in your wallet.", then "Waiting for the transaction to be included…".
-  - The outcome is one short line next to what changed: "Posted · View transaction", "Liked · View transaction" or "Hidden · View transaction". It never shows ids or nonces.
+  - The outcome is one short line next to what changed: "Posted · View transaction" for a note, reply, like or hide alike. It never shows ids or nonces.
+  - An error clears when any other action starts, including opening a Reply box. A late error from an older wallet request is dropped if a newer action has started since.
   - Where it appears:
     - a new note: under the post box
     - a reply or a like: under that note
@@ -112,7 +115,8 @@ The taste probe's contrast check passed at 320, 390 and 1440 px.
 
 - The embed's own styles are unchanged, still overridable through `--sn-*`.
 - Times read "2h ago" with "Block N" as the tooltip.
-- `.sn-cost` estimates appear beside "Post note"/"Post reply" and under each note.
+- `.sn-cost` estimates appear beside "Post note"/"Post reply" and under each note. They are re-priced in place every 15s once the cached gas price (30s) or ETH/USD answer (60s) has expired, and when the tab regains focus, so drafts and focus stay. Editing a draft shows "Estimating gas…" and holds Post until the new estimate arrives.
+- Block times are written into the existing time elements when they arrive, so an open reply box and its draft survive.
 - Result lines (`.sn-status`) carry the same wording and the same placement rules as the site. They are cleared in place on the next action, so an open reply box keeps its text.
 - The placeholder is "Write a note".
 

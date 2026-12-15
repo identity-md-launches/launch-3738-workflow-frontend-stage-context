@@ -2,6 +2,37 @@
 
 Scope: this covers the static export in `dist/`, its source in `web/`, and the standalone `dist/sidenotes.js`. The contract is Sidenotes at `0x6225e2eacdf209fa4c28c14e645135176b805898` on Ethereum mainnet (chain 1). The handoff's source commit is `ed0e912ab26ecf1e1ef9d6695e7958cbc0734e2e`. This assignment does not publish the site or redeploy anything.
 
+## Pass 4: revision after review
+
+Each reported finding was reproduced with a browser test before it was fixed. Every new test fails on the previous export and passes on this one.
+
+| Finding | Fix |
+| --- | --- |
+| Feed's "this contract" was not a link | `web/src/lib/format.ts`: the contract's own target links to `{explorer}/address/{address}`, keeping its label and tooltip |
+| A failed ETH/USD refresh kept the old dollar quote | `web/src/lib/chain-data.ts` (`usableUsd`): the rate is used only while the latest feed query succeeded. Otherwise the line shows gas and gwei, and the dollar quote comes back after a good read |
+| The embed kept an expired gas quote | `web/embed/sidenotes.src.js`: shown quotes are re-priced in place every 15s once the cache expires, and on focus or visibility. The draft and focus stay |
+| A rejection stayed visible when Reply opened, and a late rejection could sit beside a newer success | Opening Reply announces an action. Errors under a note clear on any action. Actions are numbered (`lib/action-bus.ts`), and an error from an older request is dropped once a newer action has started. The embed does the same with `clearFlash()` and `seq` |
+| Block times arriving deleted an open embed reply | The embed writes times into existing `[data-sn-block]` elements in place instead of re-rendering |
+| Post note stayed enabled beside the previous draft's quote | `useCost` returns `pending` until the estimate matches the current draft. The composer shows "Estimating gas…" and holds Post. The embed holds its button the same way |
+| Opening Reply added a second Connect wallet button | A disconnected reply box shows "Connect your wallet above to reply." The one button stays beside Post note |
+| (advisory) Range-limited RPC lost a reply's parent | If the range query is refused, the parent is found by following the target's `prevBlock` pointers, one block per read, for up to 300 blocks |
+| (advisory) The address example repeated the warning on the first screen | The paragraph moved, unchanged, to Contract under the address and source details |
+| (advisory) Like and hide receipts used their own wording | All four kinds now say "Posted · View transaction", on the site and in the embed |
+| (advisory) The signing panel explained the sponsor twice | The repeated sentences were removed. The nonce, 24-hour expiry and invalidation warning remain |
+
+Not covered by a browser test: the range-limit fallback for a reply's parent. The code path was type-checked but not exercised against a refusing RPC.
+
+| Command | Outcome |
+| --- | --- |
+| `npm run build` | Passed: abi ok, embed ok, `tsc --noEmit` clean, 12 assets, 1418 KiB |
+| `npm test` | 12/12 passed. `targetLabel` now expects the contract's own target to link to its Etherscan address |
+| `npm run verify` | Passed |
+| `node tests/e2e.mjs` (Chromium headless shell 1248 via the taste probe's Playwright) | **54/54 passed. Blocked outside hosts: none.** These steps are new: contract link and tooltip in the feed; one Connect wallet after Reply opens, with the helper text; a failed ETH/USD refresh falls back to "About 196,608 gas at 1 gwei right now" and then returns to cents (Playwright clock); a new draft clears the quote and holds Post on "Estimating gas…"; the embed re-prices to "About $1.89 right now" after gas goes to 4 gwei and two minutes pass, keeping the draft; the embed keeps "Draft matters" in an open reply while timestamps load; Reply clears a rejection on the site (390, 1280) and in the embed; a held post rejected after a newer like completes shows only the like's receipt, with exactly one send |
+| The same `e2e.mjs` against the previous export (HEAD `dist/`) | 32/54. Every new step fails there, along with the old receipt-wording assertions |
+| `taste.mjs --out test/scratch/taste` | 15/16. `copy-budget`: 72 prose words on the first screen at 390 (bar 60) and 72 at 1440 (bar 90). The two required description lines account for 55 of them. The 390 screenshot, viewed, shows the h1, both lines, the count, the post box, Post note with "About 1 cent right now" from live mainnet reads, and Connect wallet |
+
+Better Interface review of the changed parts: **accessibility**: the reply helper text is linked through `aria-describedby`, and the quote stays in the `aria-describedby` cost span. **Writing**: one receipt wording, and the duplicate signing copy was removed. **UI**: a disabled Post with a visible reason ("Estimating gas…") while the estimate loads. **Layout, typography, colors**: no changes; no new sizes or colors. Rendered contrast was not re-measured beyond the probe's `contrast` check, which passed.
+
 ## Pass 3 (this job): thread first, times, costs, status lines, labels, no outside calls, Sourcify
 
 These are the results for the current source. The sections after this one record the earlier pass; rows that have changed since are corrected here.

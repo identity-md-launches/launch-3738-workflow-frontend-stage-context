@@ -3,7 +3,7 @@ import { BaseError, ContractFunctionRevertedError, UserRejectedRequestError, par
 import { useAccount, usePublicClient, useWriteContract } from "wagmi";
 import { useQueryClient } from "@tanstack/react-query";
 import { useApp } from "../app-context";
-import { announceAction, onAction } from "./action-bus";
+import { announceAction, latestAction, onAction } from "./action-bus";
 
 export type TxState =
   | { phase: "idle" }
@@ -53,7 +53,7 @@ export function useNoteTx(report?: (s: TxState) => void) {
   const blocker = !isConnected ? "Connect a wallet to post." : chainId !== chain.id ? `Switch your wallet to ${chain.name} to post.` : "";
 
   async function send(functionName: "post" | "postWithSig", args: readonly unknown[]): Promise<boolean> {
-    announceAction(me);
+    const mine = announceAction(me);
     if (!ready || !client || !address) { setState({ phase: "failed", message: blocker }); return false; }
     try {
       setState({ phase: "checking", message: "Checking the transaction…" });
@@ -73,11 +73,13 @@ export function useNoteTx(report?: (s: TxState) => void) {
         return false;
       }
       const kind = Number(notes[0].args.kind);
-      setState({ phase: "done", message: kind === 1 ? "Liked" : kind === 2 ? "Hidden" : "Posted", hash, kind });
+      setState({ phase: "done", message: "Posted", hash, kind });
       await qc.invalidateQueries({ predicate: (q) => !["blockTime", "ethUsd", "gasPrice"].includes(String(q.queryKey[0])) });
       return true;
     } catch (e) {
-      setState({ phase: "failed", message: explainError(e) });
+      // Nothing was sent. If a newer action started meanwhile, this late error must not sit next to
+      // that action's outcome, so it is dropped.
+      setState(latestAction() === mine ? { phase: "failed", message: explainError(e) } : { phase: "idle" });
       return false;
     }
   }

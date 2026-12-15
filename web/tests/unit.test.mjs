@@ -112,7 +112,7 @@ test("costLine: cents and dollars from gas, gas price and ETH/USD; gwei and gas 
 test("targetLabel: readable labels, links only for known shapes", () => {
   const me = "eip155:1:0x6225e2eacdf209fa4c28c14e645135176b805898";
   const ex = "https://etherscan.io";
-  assert.deepEqual(targetLabel(me, me, ex), { label: "this contract", title: me });
+  assert.deepEqual(targetLabel(me, me, ex), { label: "this contract", href: `${ex}/address/0x6225e2eacdf209fa4c28c14e645135176b805898`, title: me });
   assert.deepEqual(targetLabel("https://name.imd.site", me, ex), { label: "name", href: "https://name.imd.site", title: "https://name.imd.site" });
   const job = "imd:job:5cb1ebbe-1234-4abc-8def-0123456789ab";
   assert.deepEqual(targetLabel(job, me, ex), { label: "job 5cb1ebbe", href: "https://explorer.imd.fun/jobs/5cb1ebbe-1234-4abc-8def-0123456789ab", title: job });
