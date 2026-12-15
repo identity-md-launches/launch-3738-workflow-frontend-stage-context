@@ -24,6 +24,13 @@ const ev = abi.find((x) => x.type === "event" && x.name === "Note");
 const ME = "0x00000000000000000000000000000000000000a1";
 const OTHER = "0x00000000000000000000000000000000000000b2";
 const THREAD = `eip155:1:${CONTRACT}`;
+const FEED = JSON.parse(readFileSync(join(here, "../config/price-feed.json"), "utf8"));
+const FEED_ABI = [
+  { type: "function", name: "description", stateMutability: "view", inputs: [], outputs: [{ type: "string" }] },
+  { type: "function", name: "latestRoundData", stateMutability: "view", inputs: [], outputs: [{ type: "uint80" }, { type: "int256" }, { type: "uint256" }, { type: "uint256" }, { type: "uint80" }] },
+];
+// 0x30000 gas at 1 gwei and $2400 per ETH: 196608e9 wei * 2400 / 1e18 = $0.47.
+const COST = "About 47 cents right now";
 
 // ---- In-memory Sidenotes model ----
 // Pointers follow the contract: each Note carries the target's, author's and global last block from
@@ -31,7 +38,7 @@ const THREAD = `eip155:1:${CONTRACT}`;
 const THIRD = "0x00000000000000000000000000000000000000c3";
 const chain = {};
 function reset(seed) {
-  Object.assign(chain, { block: 26631400, logs: [], receipts: new Map(), targets: new Map(), authors: new Map(), lastGlobal: 0, sends: 0, fail: false, batching: false });
+  Object.assign(chain, { block: 26631400, logs: [], receipts: new Map(), targets: new Map(), authors: new Map(), lastGlobal: 0, sends: 0, fail: false, batching: false, noPrice: false });
   seed?.();
 }
 /** Emits everything `fn` emits into one new block, with increasing log indices. */
@@ -117,7 +124,11 @@ function handle(method, params) {
     case "eth_gasPrice": case "eth_maxPriorityFeePerGas": return "0x3b9aca00";
     case "eth_estimateGas": return "0x30000";
     case "eth_getTransactionCount": return "0x0";
-    case "eth_getBlockByNumber": return { number: numberToHex(chain.block), hash: keccak256(toBytes(`b${chain.block}`)), baseFeePerGas: "0x3b9aca00", timestamp: numberToHex(Math.floor(Date.now() / 1000)), transactions: [] };
+    case "eth_getBlockByNumber": {
+      // Ten minutes per mock block, the newest one just now, so older notes read "1h ago" and so on.
+      const n = /^0x/.test(params[0]) ? parseInt(params[0], 16) : chain.block;
+      return { number: numberToHex(n), hash: keccak256(toBytes(`b${n}`)), baseFeePerGas: "0x3b9aca00", timestamp: numberToHex(Math.floor(Date.now() / 1000) - (chain.block - n) * 600), transactions: [] };
+    }
     case "eth_getTransactionReceipt": return receiptOf(params[0]);
     case "eth_getTransactionByHash": { const r = chain.receipts.get(params[0]); return r ? { hash: params[0], blockNumber: r.blockNumber, from: ME, to: CONTRACT } : null; }
     case "eth_getLogs": {
@@ -136,6 +147,13 @@ function handle(method, params) {
           catch (e) { return { success: false, returnData: e.data ?? "0x" }; }
         });
         return encodeFunctionResult({ abi: multicall3Abi, functionName: "aggregate3", result });
+      }
+      if (to?.toLowerCase() === FEED.address.toLowerCase()) {
+        if (chain.noPrice) throw { code: 3, message: "execution reverted", data: "0x" };
+        const { functionName } = decodeFunctionData({ abi: FEED_ABI, data });
+        const now = BigInt(Math.floor(Date.now() / 1000));
+        return functionName === "description" ? encodeFunctionResult({ abi: FEED_ABI, functionName, result: "ETH / USD" })
+          : encodeFunctionResult({ abi: FEED_ABI, functionName, result: [1n, 2400n * 10n ** 8n, now, now, 1n] });
       }
       if (to?.toLowerCase() !== CONTRACT) throw { code: 3, message: "execution reverted", data: "0x" };
       const { functionName, args } = decodeFunctionData({ abi, data });
@@ -266,7 +284,8 @@ for (const width of [320, 390, 1440]) {
     reset(seedDefault);
     const page = await newPage(width, { wallet: false });
     await page.goto(`${base}/preview/`);
-    await page.getByRole("button", { name: "Connect", exact: true }).waitFor();
+    await page.getByRole("heading", { name: "Sidenotes" }).waitFor();
+    assert.equal(await page.locator("header").getByRole("button").count(), 0, "header has a connect button");
     const thread = page.locator("#example");
     await thread.getByText("The event layout is easy to index.").waitFor({ timeout: 15000 });
     await thread.getByText("Agreed.").waitFor();
@@ -278,7 +297,28 @@ for (const width of [320, 390, 1440]) {
     assert.equal(await page.locator("#example b, #example i").count(), 0, "markup rendered as HTML");
     assert.equal(await page.locator('#example a[href^="https://example."]').count(), 0, "link made clickable");
     await page.getByText("A note about another site.").waitFor();
-    assert.match(await page.locator(".intro").innerText(), /9 notes about this contract so far/);
+    // The contract counts 9 kind-0 notes; two are hidden by their authors, so the thread shows 7.
+    await thread.getByText("7 notes about this contract so far").waitFor();
+    assert.match(await page.locator(".intro").innerText(), /Comments for anything onchain or on the web, stored on Ethereum, that any site can show and add to\./);
+    assert.equal(await page.getByRole("link", { name: "Post a note" }).count(), 0);
+    assert.equal(await thread.locator("textarea").first().getAttribute("placeholder"), "Write a note");
+    const sections = await page.locator("main > section h2").allInnerTexts();
+    assert.deepEqual(sections, ["Notes about this contract", "Add it to a page", "Conventions", "Contract", "Newest notes from everywhere"]);
+    assert.equal(await thread.locator("details.signed").count(), 0, "signing box still in the thread");
+    assert.equal(await page.locator("section", { has: page.locator("#contract") }).locator("details.signed:not([open])").count(), 1);
+    const when = thread.locator(".note .when").first();
+    await thread.locator(".note .when", { hasText: /ago|just now/ }).first().waitFor();
+    assert.match(await when.getAttribute("title"), /^Block \d+$/);
+    assert.equal(await page.getByText(/· block \d+/).count(), 0, "a block number is still shown as text");
+    await thread.locator(".composer-row").getByText(COST).waitFor({ timeout: 15000 });
+    await thread.locator(".actions").first().getByText(/Like: about 47 cents right now/).waitFor();
+    const feedSec = page.locator("section", { has: page.locator("#feed") });
+    const site = feedSec.locator(".note", { hasText: "A note about another site." });
+    assert.equal(await site.getByRole("link", { name: "name", exact: true }).getAttribute("href"), "https://name.imd.site");
+    assert.equal(await site.locator(".target").getAttribute("title"), "https://name.imd.site");
+    await feedSec.locator(".note", { hasText: "Older linked note" }).getByText("this contract", { exact: true }).waitFor();
+    await feedSec.locator(".note", { hasText: "Agreed." }).getByText(/Reply to 0x0000…00b2: The event layout is easy to index\./).waitFor();
+    assert.equal(await page.getByText(/Your account has posted/).count(), 0);
     assert.ok(await thread.getByRole("button", { name: "Post note" }).isDisabled(), "post enabled without wallet");
     await thread.getByRole("button", { name: "Connect wallet" }).first().waitFor();
     assert.ok((await overflow(page)) <= 0, `horizontal overflow ${await overflow(page)}px`);
@@ -288,13 +328,23 @@ for (const width of [320, 390, 1440]) {
   });
 }
 
+await step("without an ETH/USD answer the cost shows gas and gwei only", async () => {
+  reset(seedDefault);
+  chain.noPrice = true;
+  const page = await newPage(390, { wallet: false });
+  await page.goto(`${base}/preview/`);
+  await page.locator("#example .composer-row").getByText("About 196,608 gas at 1 gwei right now").waitFor({ timeout: 20000 });
+  assert.equal(await page.getByText(/cents?|\$/).count(), 0, "a dollar price shown without the feed");
+  await page.context().close();
+});
+
 // 1b. Wallet sheet: a native modal keeps Tab inside, Escape returns focus to whichever control opened it.
 await step("connect sheet traps Tab and returns focus (header and composer openers)", async () => {
   reset(seedDefault);
   const page = await newPage(390, { wallet: false });
   await page.goto(`${base}/preview/`);
-  const header = page.getByRole("button", { name: "Connect", exact: true });
-  await header.click();
+  const opener = page.locator("#example").getByRole("button", { name: "Connect wallet" }).first();
+  await opener.click();
   const sheet = page.getByRole("dialog", { name: "Connect a wallet" });
   await sheet.waitFor();
   for (let i = 0; i < 6; i++) {
@@ -303,10 +353,8 @@ await step("connect sheet traps Tab and returns focus (header and composer opene
   }
   await page.keyboard.press("Escape");
   await sheet.waitFor({ state: "hidden" });
-  assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Connect");
-  const fromComposer = page.locator("#example").getByRole("button", { name: "Connect wallet" }).first();
-  await page.getByRole("link", { name: "Post a note" }).click();
-  await fromComposer.click();
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Connect wallet");
+  await opener.click();
   await sheet.waitFor();
   await sheet.getByRole("button", { name: "Close" }).click();
   await sheet.waitFor({ state: "hidden" });
@@ -318,9 +366,10 @@ await step("phone browser lists an EIP-6963 wallet that has no window.ethereum",
   reset(seedDefault);
   const page = await newPage(390, { global: false, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1" });
   await page.goto(`${base}/preview/`);
-  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await page.locator("#example").getByRole("button", { name: "Connect wallet" }).first().click();
   const sheet = page.getByRole("dialog", { name: "Connect a wallet" });
   await sheet.getByRole("button", { name: "Test Wallet" }).waitFor();
+  await sheet.getByRole("button", { name: "Coinbase Smart Wallet" }).waitFor();
   assert.equal(await sheet.getByRole("button", { name: "Test Wallet" }).count(), 1);
   assert.equal(await sheet.getByText("Browser wallet").count(), 0);
   await sheet.getByRole("link", { name: "Open in MetaMask" }).waitFor();
@@ -332,11 +381,11 @@ await step("an RPC failure says the count is unavailable, and Try again recovers
   chain.fail = true;
   const page = await newPage(390, { wallet: false });
   await page.goto(`${base}/preview/`);
-  await page.locator(".intro").getByText("Note count unavailable").waitFor({ timeout: 45000 });
+  await page.locator("#example").getByText("Note count unavailable").waitFor({ timeout: 45000 });
   await page.locator("#example").getByText("Unable to read notes from the public RPC.").waitFor({ timeout: 45000 });
   chain.fail = false;
   await page.locator("#example").getByRole("button", { name: "Try again" }).click();
-  await page.locator(".intro").getByText(/9 notes about this contract so far/).waitFor({ timeout: 20000 });
+  await page.locator("#example").getByText(/7 notes about this contract so far/).waitFor({ timeout: 20000 });
   await page.context().close();
 });
 
@@ -345,8 +394,8 @@ await step("a run of likes is walked past, and a batch with none visible keeps S
   reset(seedLikes);
   const page = await newPage(390, { wallet: false });
   await page.goto(`${base}/preview/`);
-  await page.locator(".intro").getByText(/1 note about this contract so far/).waitFor({ timeout: 15000 });
   const thread = page.locator("#example");
+  await thread.getByText(/0 notes about this contract shown so far/).waitFor({ timeout: 15000 });
   const feed = page.locator("section", { has: page.locator("#feed") });
   await thread.getByText("No visible notes in this batch.").waitFor({ timeout: 20000 });
   await feed.getByText("No visible notes in this batch.").waitFor({ timeout: 20000 });
@@ -354,6 +403,7 @@ await step("a run of likes is walked past, and a batch with none visible keeps S
   assert.equal(await page.getByText("No notes have been posted anywhere yet.").count(), 0);
   await thread.getByRole("button", { name: "Show older notes" }).click();
   await thread.getByText("The only note about this contract.").waitFor({ timeout: 20000 });
+  await thread.getByText(/^1 note about this contract so far$/).waitFor({ timeout: 20000 });
   await feed.getByRole("button", { name: "Show older notes" }).click();
   await feed.getByText("A note about job 1.").waitFor({ timeout: 20000 });
   await feed.getByText("The only note about this contract.").waitFor();
@@ -384,10 +434,11 @@ await page.goto(`${base}/preview/`);
 const thread = page.locator("#example");
 const W = `@${width}`;
 await step(`connect sheet lists the EIP-6963 wallet and Coinbase ${W}`, async () => {
-  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await thread.getByRole("button", { name: "Connect wallet" }).first().click();
   const sheet = page.getByRole("dialog", { name: "Connect a wallet" });
   await sheet.getByRole("button", { name: "Test Wallet" }).waitFor();
   await sheet.getByRole("button", { name: /Coinbase Wallet/ }).waitFor();
+  assert.equal(external.size, 0, `outside hosts before connecting: ${[...external]}`);
   assert.equal(await sheet.getByText("Injected").count(), 0);
   if (shots) await page.screenshot({ path: join(shots, `sheet-${width}.png`) });
   await sheet.getByRole("button", { name: "Test Wallet" }).click();
@@ -404,17 +455,20 @@ await step(`switch falls back to wallet_addEthereumChain with network.json's par
   assert.deepEqual(w.added, [manifest.walletAddChain]);
   assert.equal(w.chainId, "0x1");
 });
-await step(`connected reads show author(address) state ${W}`, async () => {
-  await thread.getByText(/Your account has posted 3 notes of any kind/).waitFor();
+await step(`connected page has no author-history line ${W}`, async () => {
+  await thread.getByText("The note is public forever.").first().waitFor();
+  assert.equal(await page.getByText(/Your account has posted/).count(), 0);
 });
 await step(`post a note: status comes from the receipt's Note event ${W}`, async () => {
   await thread.locator("textarea").first().fill("Hello from the test wallet.\nSecond line.");
   await thread.getByRole("button", { name: "Post note" }).click();
-  await thread.getByText(/Note 0x[0-9a-f]{4}…[0-9a-f]{4} recorded in block \d+ \(author nonce 3\)/).waitFor({ timeout: 20000 });
+  const st = thread.locator("form.composer > .status").first();
+  await st.getByText(/^Posted · View transaction$/).waitFor({ timeout: 20000 });
+  assert.match(await st.getByRole("link").getAttribute("href"), new RegExp(`/tx/${chain.logs.at(-1).transactionHash}$`));
   await thread.getByText("Hello from the test wallet.", { exact: false }).waitFor({ timeout: 15000 });
-  await page.locator(".intro").getByText(/10 notes about this contract/).waitFor({ timeout: 15000 });
+  await thread.getByText(/8 notes about this contract/).waitFor({ timeout: 15000 });
 });
-const latest = thread.locator(".thread-status");
+const latest = thread.locator(".thread > .status");
 await step(`reply keeps the parent's target, nests, and its receipt stays in the thread status ${W}`, async () => {
   const parent = thread.locator(".note", { hasText: "The event layout is easy to index." }).first();
   await parent.getByRole("button", { name: "Reply" }).first().click();
@@ -422,14 +476,15 @@ await step(`reply keeps the parent's target, nests, and its receipt stays in the
   await parent.getByRole("button", { name: "Post reply" }).click();
   await parent.locator(".replies").getByText("A reply.").waitFor({ timeout: 20000 });
   assert.equal(chain.logs.at(-1).topics[3], keccak256(toBytes(THREAD)));
-  await latest.getByText(/Reply 0x[0-9a-f]{4}…[0-9a-f]{4} recorded in block \d+/).waitFor({ timeout: 15000 });
+  const under = parent.locator(":scope > .status");
+  await under.getByText(/^Posted · View transaction$/).waitFor({ timeout: 15000 });
   assert.equal(await parent.locator("textarea").count(), 0, "reply composer should close");
-  assert.match(await latest.getByRole("link").getAttribute("href"), new RegExp(`/tx/${chain.logs.at(-1).transactionHash}$`));
+  assert.match(await under.getByRole("link").getAttribute("href"), new RegExp(`/tx/${chain.logs.at(-1).transactionHash}$`));
 });
 await step(`like records kind 1 ${W}`, async () => {
   const target = thread.locator(".note", { hasText: "Hello from the test wallet." }).first();
   await target.getByRole("button", { name: /^Like/ }).first().click();
-  await target.getByText(/Like 0x[0-9a-f]{4}…[0-9a-f]{4} recorded in block/).waitFor({ timeout: 20000 });
+  await target.locator(":scope > .status").getByText(/^Liked · View transaction$/).waitFor({ timeout: 20000 });
   await thread.locator(".note", { hasText: "Hello from the test wallet." }).getByRole("button", { name: /Liked · 1/ }).waitFor({ timeout: 15000 });
 });
 await step(`hide is offered only on own notes, removes the note, and its receipt stays ${W}`, async () => {
@@ -438,7 +493,7 @@ await step(`hide is offered only on own notes, removes the note, and its receipt
   page.once("dialog", (d) => d.accept());
   await thread.locator(".note", { hasText: "Hello from the test wallet." }).first().getByRole("button", { name: "Hide" }).click();
   await page.waitForFunction(() => ![...document.querySelectorAll("#example .note-text")].some((e) => e.textContent.startsWith("Hello from the test wallet.")), null, { timeout: 20000 });
-  await latest.getByText(/Hide 0x[0-9a-f]{4}…[0-9a-f]{4} recorded in block \d+/).waitFor({ timeout: 15000 });
+  await latest.getByText(/^Hidden · View transaction$/).waitFor({ timeout: 15000 });
   assert.match(await latest.getByRole("link").getAttribute("href"), new RegExp(`/tx/${chain.logs.at(-1).transactionHash}$`));
 });
 await step(`a contract revert in simulation is shown and nothing is sent ${W}`, async () => {
@@ -462,6 +517,12 @@ await step(`wallet rejection is reported and nothing is sent ${W}`, async () => 
   assert.equal(chain.sends, before);
   await page.evaluate(() => { window.__wallet.reject = false; });
 });
+await step(`an error clears on the next action and never sits next to a later success ${W}`, async () => {
+  const other = thread.locator(".note", { hasText: "Older linked note" }).first();
+  await other.getByRole("button", { name: /^Like/ }).first().click();
+  await other.locator(":scope > .status").getByText(/^Liked · View transaction$/).waitFor({ timeout: 20000 });
+  assert.equal(await page.getByText("You rejected the request in your wallet. Nothing was sent.").count(), 0, "old error still shown");
+});
 await step(`sign a note (EIP-712) and send it with postWithSig ${W}`, async () => {
   const box = page.locator("details.signed");
   await box.locator("summary").click();
@@ -477,7 +538,8 @@ await step(`sign a note (EIP-712) and send it with postWithSig ${W}`, async () =
   assert.deepEqual(typed.types.Post.map((f) => `${f.type} ${f.name}`).join(","), "address author,string text,string target,bytes32 parent,uint8 kind,uint256 nonce,uint256 deadline");
   await box.getByLabel("Send a signed note (you pay the gas)").fill(await out.inputValue());
   await box.getByRole("button", { name: "Send signed note" }).click();
-  await box.getByText(/Note 0x[0-9a-f]{4}…[0-9a-f]{4} recorded in block/).waitFor({ timeout: 20000 });
+  await box.getByText(/^Posted · View transaction$/).waitFor({ timeout: 20000 });
+  assert.match(await box.innerText(), /sponsor pays the gas|lets a sponsor pay the gas/);
   await thread.locator(".notes").getByText("Signed, sponsored.").waitFor({ timeout: 15000 });
 });
 await step(`connected page has no horizontal overflow and no errors ${W}`, async () => {
@@ -502,6 +564,9 @@ for (const width of [390, 1280]) {
       assert.equal(await root.getByText("Parent its author hides.").count(), 0);
       assert.equal(await root.locator(":scope > ol > li > .sn-text", { hasText: "Reply that outlives its hidden parent." }).count(), 1, "reply to a hidden parent lost");
       assertOrder(await embedTop(root), ...ORDER);
+      assert.equal(await root.locator("form.sn-compose textarea").getAttribute("placeholder"), "Write a note");
+      await root.locator("li .sn-meta span[title^='Block ']", { hasText: /ago|just now/ }).first().waitFor({ timeout: 10000 });
+      await root.locator("form.sn-compose .sn-cost", { hasText: COST }).waitFor({ timeout: 10000 });
       const mine = root.locator("li", { hasText: "<b>Plain text only</b>" }).first();
       if (authorized) {
         await mine.getByRole("button", { name: "Hide" }).waitFor({ timeout: 10000 });
@@ -514,7 +579,7 @@ for (const width of [390, 1280]) {
       assert.equal(await root.locator("li", { hasText: "The event layout is easy to index." }).first().locator(":scope > button", { hasText: "Hide" }).count(), 0, "Hide on someone else's note");
       await root.locator("textarea").last().fill(`Embed note ${width}`);
       await root.getByRole("button", { name: "Post note" }).click();
-      await root.getByText(/Note posted in block \d+, note 0x[0-9a-f]{4}…[0-9a-f]{4}\./).waitFor({ timeout: 20000 });
+      await root.locator(".sn-status", { hasText: /^Posted · View transaction$/ }).waitFor({ timeout: 20000 });
       await root.getByText(`Embed note ${width}`).waitFor();
       assert.equal(await root.locator("form.sn-compose textarea").inputValue(), "", "draft not cleared after the confirmed post");
       assert.equal(chain.logs.at(-1).topics[3], keccak256(toBytes(THREAD)), "embed did not lowercase the target");
@@ -523,7 +588,7 @@ for (const width of [390, 1280]) {
       await parent.locator(":scope > button", { hasText: "Reply" }).click();
       await root.locator("form.sn-reply textarea").fill(`Embed reply ${width}`);
       await root.getByRole("button", { name: "Post reply" }).click();
-      await root.getByText(/Note posted in block \d+/).waitFor({ timeout: 20000 });
+      await root.locator("li .sn-status", { hasText: /^Posted · View transaction$/ }).waitFor({ timeout: 20000 });
       await root.locator("li li", { hasText: `Embed reply ${width}` }).first().waitFor();
       const replyArgs = decodeFunctionData({ abi, data: (await p.evaluate(() => window.__wallet.sent.at(-1))).data }).args;
       assert.equal(replyArgs[1], THREAD, "reply target");
@@ -531,11 +596,12 @@ for (const width of [390, 1280]) {
       // Like
       const likeable = root.locator("li", { hasText: `Embed note ${width}` }).first();
       await likeable.locator(":scope > button", { hasText: "Like" }).click();
-      await root.getByText(/Like posted in block \d+/).waitFor({ timeout: 20000 });
+      await root.locator("li .sn-status", { hasText: /^Liked · View transaction$/ }).waitFor({ timeout: 20000 });
       await root.locator("li", { hasText: `Embed note ${width}` }).first().getByText("1 like").waitFor();
       // Hide own note
       await root.locator("li", { hasText: "<b>Plain text only</b>" }).first().locator(":scope > button", { hasText: "Hide" }).click();
-      await root.getByText(/Hide posted in block \d+/).waitFor({ timeout: 20000 });
+      await root.locator(".sn-status", { hasText: /^Hidden · View transaction$/ }).waitFor({ timeout: 20000 });
+      assert.equal(await root.locator(".sn-status", { hasText: /Posted|Liked/ }).count(), 0, "an older result stayed next to a newer one");
       assert.equal(await root.getByText("<b>Plain text only</b>", { exact: false }).count(), 0);
       assert.equal(Number(decodeFunctionData({ abi, data: (await p.evaluate(() => window.__wallet.sent.at(-1))).data }).args[3]), 2);
       assert.ok((await overflow(p)) <= 0);
@@ -572,5 +638,6 @@ await browser.close();
 server.close();
 const failed = results.filter((r) => r[0] === "FAIL");
 console.log(`\nblocked external hosts: ${[...external].join(", ") || "none"}`);
+if (external.size) { console.log("FAIL the page tried to reach hosts other than its RPCs"); process.exit(1); }
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
 process.exit(failed.length ? 1 : 0);

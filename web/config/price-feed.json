@@ -1,0 +1,7 @@
+{
+  "comment": "Chainlink ETH/USD price feed on Ethereum mainnet, read only to turn a gas estimate into dollars. The requester named this feed; its description() is checked to equal \"ETH / USD\" before use.",
+  "chainId": 1,
+  "address": "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419",
+  "description": "ETH / USD",
+  "decimals": 8
+}

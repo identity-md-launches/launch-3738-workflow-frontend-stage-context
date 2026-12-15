@@ -1,9 +1,11 @@
-import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { usePublicClient, useReadContract } from "wagmi";
 import { useApp } from "../app-context";
-import { walk } from "../lib/read";
-import { buildThread, newestFirst, shortAddress, ZERO32, type Note } from "../lib/thread";
+import { noteEvent, toNote, walk } from "../lib/read";
+import { addressTarget, buildThread, newestFirst, ZERO32, type Note } from "../lib/thread";
+import { excerpt, targetLabel } from "../lib/format";
 import { Name } from "./Name";
+import { When } from "./When";
 
 /** The newest notes from every target, walked back through prevGlobalBlock. */
 export function Feed() {
@@ -45,9 +47,8 @@ export function Feed() {
         <ol className="notes">
           {shown.map((n) => (
             <li key={n.id} className="note">
-              <div className="meta"><Name address={n.author} /> · block <span className="num">{n.block.toString()}</span>
-                {n.parent !== ZERO32 ? <> · reply to {shortAddress(n.parent)}</> : null}</div>
-              <p className="meta target mono">{n.target}</p>
+              <div className="meta"><Name address={n.author} /> · <When block={n.block} /> · <Target target={n.target} /></div>
+              {n.parent !== ZERO32 ? <p className="meta reply-to">Reply to <Parent note={n} loaded={all.get(n.parent)} /></p> : null}
               <p className="note-text">{n.text}</p>
             </li>
           ))}
@@ -60,4 +61,39 @@ export function Feed() {
       )}
     </>
   );
+}
+
+/** A short label for the target; a link only for the shapes `targetLabel` recognises. Plain text otherwise. */
+function Target({ target }: { target: string }) {
+  const { address, chain, deployment } = useApp();
+  const t = targetLabel(target, addressTarget(chain.id, address), deployment.network.explorer);
+  return t.href
+    ? <a className="target" href={t.href} title={t.title} target="_blank" rel="noreferrer">{t.label}</a>
+    : <span className="target" title={t.title}>{t.label}</span>;
+}
+
+/** "{author}: {first 40 characters}" of the note a reply answers, read by id when not already loaded. */
+function Parent({ note, loaded }: { note: Note; loaded?: Note }) {
+  const { address: contract, abi, chain } = useApp();
+  const client = usePublicClient({ chainId: chain.id });
+  const stats = useReadContract({
+    address: contract, abi, functionName: "target", args: [note.targetHash], chainId: chain.id, query: { enabled: !loaded },
+  }) as { data?: readonly [bigint, bigint, bigint] };
+  const first = stats.data?.[0];
+  const q = useQuery({
+    queryKey: ["note", note.parent],
+    enabled: !loaded && !!client && first !== undefined && first > 0n,
+    staleTime: Infinity,
+    queryFn: async () => {
+      // A reply carries its parent's target, so the parent lies between that target's first block and the reply.
+      const logs = await client!.getLogs({
+        address: contract, event: noteEvent(abi), args: { id: note.parent, targetHash: note.targetHash } as never,
+        fromBlock: first!, toBlock: note.block, strict: true,
+      });
+      return logs.length ? toNote(logs[0] as never) : null;
+    },
+  });
+  const p = loaded ?? q.data;
+  if (!p) return <span className="mono">{q.isLoading ? "…" : "an earlier note"}</span>;
+  return <><Name address={p.author} />: <span className="quote">{p.kind === 0 ? excerpt(p.text) || "(empty note)" : "(not a note)"}</span></>;
 }

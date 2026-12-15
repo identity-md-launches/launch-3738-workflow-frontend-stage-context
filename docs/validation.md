@@ -2,6 +2,72 @@
 
 Scope: this covers the static export in `dist/`, its source in `web/`, and the standalone `dist/sidenotes.js`. The contract is Sidenotes at `0x6225e2eacdf209fa4c28c14e645135176b805898` on Ethereum mainnet (chain 1). The handoff's source commit is `ed0e912ab26ecf1e1ef9d6695e7958cbc0734e2e`. This assignment does not publish the site or redeploy anything.
 
+## Pass 3 (this job): thread first, times, costs, status lines, labels, no outside calls, Sourcify
+
+These are the results for the current source. The sections after this one record the earlier pass; rows that have changed since are corrected here.
+
+| Command | Outcome |
+| --- | --- |
+| Sourcify v2 `POST /server/v2/verify/1/0x6225…5898`, with standard JSON from `forge verify-contract --show-standard-json-input`, solc `0.8.26+commit.8a97fa7a` and the creation tx | Job `22352b80-c475-4c48-8fb1-26b182bcb11a` completed. `GET /server/v2/contract/1/0x6225…5898` now returns `match: "match"`, `creationMatch: "match"`, `runtimeMatch: "match"`. It is not `exact_match`, because the build has no metadata hash or CBOR trailer |
+| Chainlink feed `0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419` through `ethereum-rpc.publicnode.com` | `description()` = "ETH / USD" and `latestRoundData()` answers with 8 decimals |
+| `npm run build` | Passed: abi ok, embed ok, `tsc --noEmit` clean, 12 assets, 1415 KiB |
+| `npm test` | 12/12 passed. New cases cover `timeAgo`, `costLine` (cents, under a cent, dollars, the gas/gwei fallback), `targetLabel` (each label shape, plus `javascript:`, foreign hosts and other chains staying plain text), `excerpt` and `countShown` |
+| `node tests/e2e.mjs` (Chromium headless shell 1248, mock RPC with a Chainlink mock, mock EIP-6963 wallet) | **45/45 passed. Blocked outside hosts: none**; the run now fails if any host other than the configured RPCs is contacted |
+| `taste.mjs --root dist` | 15/16. `copy-budget`: 72 prose words on the first screen at 390 (bar 60) and 90 at 1440 (bar 90) |
+
+What the browser tests now assert, at 320/390/1440 read-only and at 390/1280 with a wallet:
+
+- **Order and wording**
+  - The section order is thread, add it to a page, conventions, contract, feed.
+  - The plain line is present. There is no "Post a note" link and no header button.
+  - The placeholder is "Write a note".
+  - The signing panel is closed and inside Contract.
+- **Times**
+  - `.when` shows "…ago" or "just now", with the title "Block N".
+  - No "· block N" text remains.
+- **Count**
+  - "7 notes about this contract so far": the mock contract counts 9, two of them hidden.
+  - A history of likes first says "0 notes … shown so far", then "1 note … so far" after Show older.
+- **Cost**
+  - The composer row shows "About 47 cents right now" (0x30000 gas at 1 gwei, $2400 per ETH).
+  - Under each note it reads "Like: about 47 cents right now".
+  - With the feed reverting, it shows "About 196,608 gas at 1 gwei right now" and no dollar or cent text anywhere.
+- **Status**
+  - A new note shows "Posted · View transaction" under the post box, linked to the transaction.
+  - A reply shows "Posted · …" under its parent, a like shows "Liked · …" under the note, and a hide shows "Hidden · …" at the top of the thread.
+  - After a wallet rejection, a like on another note succeeds and the rejection text is gone.
+  - In the embed, after the hide, no older "Posted"/"Liked" line remains.
+- **Feed**
+  - "name" links to `https://name.imd.site`, with the full target as the title.
+  - Contract notes read "this contract".
+  - "Reply to 0x0000…00b2: The event layout is easy to index."
+- **No outside calls**
+  - Before connecting, `external.size === 0`.
+  - The sheet still lists "Coinbase Wallet" (or "Coinbase Smart Wallet" on a phone). The connector is created only on click, with `preference.telemetry: false`.
+- **Embed**
+  - Placeholder, times and the cost line.
+  - "Posted/Liked/Hidden · View transaction" at the right place.
+  - Draft kept across Show older, and a 20-deep chain fits 320px.
+
+### Better Interface review (this pass)
+
+I applied the guide while building and reviewed the result against all six domains. Rendered checks used Playwright screenshots I viewed (`read-390.png` full page and the probe's `390.png`) and DOM assertions. There was no interactive browser tool.
+
+| Domain | Result |
+| --- | --- |
+| Accessibility | Times are `<time>` elements with an ISO `dateTime`. Cost lines are part of the textarea's `aria-describedby`. Status lines stay `role=status`. The tooltip (block number) is supplementary; the visible text carries the meaning. Not performed: screen reader, 200% zoom |
+| Layout | The main action now comes before the documentation. At 390 the first screen shows the h1, both intro lines, the count, the post box, "Post note" with its cost, and Connect wallet (viewed) |
+| Writing | Results are one short line with no ids. Costs are hedged ("About … right now"). Labels are plain words ("this contract", "job 5cb1ebbe") |
+| Typography | No new sizes or weights: costs and times use the 14px meta size. The probe's type-sizes and type-faces checks pass |
+| Colors | No new colours. The probe's contrast check passes |
+| UI | No new surfaces. The cost is muted text, not a badge |
+
+| Finding | Where | Fix |
+| --- | --- | --- |
+| First-screen prose over budget (90 words at 390) | `web/src/App.tsx`, the "Notes about this contract" section | Moved the "A working example…" line below the thread (now 72 words). The rest is the kept description plus the required plain line. **Left**, because the brief's wording wins |
+| The cost line beside every note repeats | `web/src/components/NoteView.tsx` | Kept, because the brief asks for a cost on like and hide. It is muted 14px text and hidden on your own liked notes where no action remains |
+| An embed result re-render would have erased an open reply draft | `web/embed/sidenotes.src.js`, `clearFlash` | The line is removed in place instead of re-rendering the list |
+
 ## Deployment binding
 
 | Check | Result |
@@ -13,7 +79,7 @@ Scope: this covers the static export in `dist/`, its source in `web/`, and the s
 | Live chain, read through the contributor's mainnet endpoint and named here by the public RPC `https://ethereum-rpc.publicnode.com` | `eth_chainId` = 1. `lastGlobal()` = 0 at block 26631403, so no notes had been posted when this was first built |
 | Creation transaction | `0x051d9eb84f963f1815158238a202d38e7eeb2c20c9fbc9b1d62ea174f7ef07f9`. `eth_getTransactionReceipt` gives status `0x1` (success) in block **26631398**, the handoff's `blockNumber`. The transaction's `to` is `0xfF03410d0Fe5fa8f7F59F743de35E333D9857120`, a deployer contract, so the receipt's `contractAddress` is null. The deployed address is the handoff's |
 | Runtime bytecode against the pinned source | `forge build` of `src/Sidenotes.sol` at the pinned commit uses the root `foundry.toml` settings (solc 0.8.26, cancun, optimizer 200 runs, `via_ir`, `bytecode_hash = "none"`, no CBOR metadata). Output went to `test/scratch/`. Its `deployedBytecode` equals `eth_getCode(0x6225…5898, 26631398)` **byte for byte**. Both are 2,615 bytes with Keccak-256 `0x4bca0ad1a1dbe26027df96c12290cdf3086bcba89c791f9491908cd8f96667fa`. `eth_getCode` at `latest` is identical. The compiled creation code hashes to `a9918995099dacb6248232d1e76bc474ce88a78916bb63bd22e762550174a422`, the handoff's `creationCodeHash` |
-| Sourcify (`sourcify.dev/server/v2/contract/1/0x6225…5898`) | `match: null` at build time. The site links to a Sourcify lookup and does not claim the contract is verified |
+| Sourcify (`sourcify.dev/server/v2/contract/1/0x6225…5898`) | `match: null` in pass 2; **`match` since pass 3** (see above) |
 
 At runtime the app loads `./imd-deployment.json` and `./abi/Sidenotes.json` (`web/src/config.ts`, `loadConfig`).
 
@@ -110,9 +176,9 @@ Guide: `.imd/reads/skills/better-interface/REFERENCE.md`. I read the workflow se
 - **Live chain:** no real wallet was connected, no mainnet transaction was sent and no note was posted. The RPC and wallet were mocks; only read calls were made against mainnet. A first live post, live `postWithSig` with an ERC-1271 or EIP-7702 wallet, and live log-walking over many blocks are untested.
 - **ENS:** the mock reverted ENS lookups, so only the `0x1234…abcd` fallback was exercised. ENS names on the live site are untested.
 - **Wallets and browsers:** Coinbase Wallet / Smart Wallet, the phone "Open in" links, real extensions and physical devices were not tested. WebKit/Safari did not run (see Commands); all browser results are from Chromium.
-- **Third-party request:** the Coinbase Wallet SDK (required by the network's wallet-connector standard) sent an analytics request to `cca-lite.coinbase.com` in one test run. The test blocks it, and the page does not depend on it.
+- **Third-party request (fixed in pass 3):** the Coinbase SDK used to send analytics to `cca-lite.coinbase.com` on every visit. It is now created only when its row is pressed, with telemetry off, and the e2e run fails on any outside host. The SDK's popup flow after that click was not exercised.
 - **Gas:** the page sets no gas limit, so the wallet estimates it. Sidenotes' only external call is the ERC-1271 `STATICCALL` in `postWithSig`, and a failed or under-gassed check reverts (`InvalidSignature`) without consuming a nonce. No path was found that succeeds with its work skipped. This was not run against a local fork.
-- **Root files:** `DESIGN.md` is at `docs/DESIGN.md`, not the repository root, because of the write scope. The root `README.md` was not changed; frontend instructions are in `web/README.md`.
+- **Root files (pass 3):** `DESIGN.md` is now at the repository root, and the root `README.md` explains how to install, preview and rebuild.
 - **Omitted:** the embed has no ENS names.
 - **Pending after review:** the og:image path is relative until the hosted URL is known, and publication checks (CID, gateway, ENS name) run after submission.
 

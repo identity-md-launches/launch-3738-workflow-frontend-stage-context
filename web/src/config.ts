@@ -73,8 +73,14 @@ export async function loadConfig(base = "./"): Promise<AppConfig> {
   const wagmi = createConfig({
     chains: [chain],
     multiInjectedProviderDiscovery: true,
-    connectors: [injected(), coinbaseWallet({ appName: SITE_NAME })],
+    // Only the browser's own wallets at load. Coinbase's SDK is created when its row is pressed
+    // (see coinbaseConnector), so no visit sends anything to Coinbase before someone connects.
+    connectors: [injected()],
     transports: { [chain.id]: fallback(n.rpcUrls.map((u) => http(u))) },
   });
   return { deployment, address: c.address, abi, chain, wagmi };
 }
+
+/** Coinbase Wallet / Smart Wallet, created on demand with the SDK's analytics script turned off. */
+export const coinbaseConnector = () =>
+  coinbaseWallet({ appName: SITE_NAME, preference: { options: "all", telemetry: false } });

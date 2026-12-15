@@ -85,3 +85,56 @@ test("embed decodes a Note log like viem encodes it", () => {
   assert.equal(n.block, 101);
   assert.equal(n.logIndex, 2);
 });
+
+// ---- Formatting (src/lib/format.ts) ----
+import { timeAgo, costLine, targetLabel, excerpt } from "../src/lib/format.ts";
+import { countShown } from "../src/lib/thread.ts";
+
+test("timeAgo reads the block's time as 'just now', minutes, hours, days", () => {
+  const now = 1_800_000_000;
+  assert.equal(timeAgo(now - 10, now), "just now");
+  assert.equal(timeAgo(now - 5 * 60, now), "5m ago");
+  assert.equal(timeAgo(now - 2 * 3600 - 59, now), "2h ago");
+  assert.equal(timeAgo(now - 3 * 86400, now), "3d ago");
+  assert.match(timeAgo(now - 40 * 86400, now), /^[A-Z][a-z]{2} \d{1,2}, \d{4}$/);
+});
+
+test("costLine: cents and dollars from gas, gas price and ETH/USD; gwei and gas without a price", () => {
+  const usd = { answer: 2400n * 10n ** 8n, decimals: 8 };
+  assert.equal(costLine(196_608n, 10n ** 9n, usd), "About 47 cents right now");
+  assert.equal(costLine(50_000n, 2n * 10n ** 9n, usd), "About 24 cents right now");
+  assert.equal(costLine(21_000n, 10n ** 7n, usd), "Less than a cent right now");
+  assert.equal(costLine(500_000n, 10n ** 9n, usd), "About $1.20 right now");
+  assert.equal(costLine(52_000n, 1_234_000_000n), "About 52,000 gas at 1.23 gwei right now");
+  assert.equal(costLine(52_000n, 3n * 10n ** 9n, undefined), "About 52,000 gas at 3 gwei right now");
+});
+
+test("targetLabel: readable labels, links only for known shapes", () => {
+  const me = "eip155:1:0x6225e2eacdf209fa4c28c14e645135176b805898";
+  const ex = "https://etherscan.io";
+  assert.deepEqual(targetLabel(me, me, ex), { label: "this contract", title: me });
+  assert.deepEqual(targetLabel("https://name.imd.site", me, ex), { label: "name", href: "https://name.imd.site", title: "https://name.imd.site" });
+  const job = "imd:job:5cb1ebbe-1234-4abc-8def-0123456789ab";
+  assert.deepEqual(targetLabel(job, me, ex), { label: "job 5cb1ebbe", href: "https://explorer.imd.fun/jobs/5cb1ebbe-1234-4abc-8def-0123456789ab", title: job });
+  const addr = "eip155:1:0x1111111111111111111111111111111111111111";
+  assert.deepEqual(targetLabel(addr, me, ex), { label: "0x1111…1111", href: `${ex}/address/0x1111111111111111111111111111111111111111`, title: addr });
+  const tx = `eip155:1:tx:0x${"ab".repeat(32)}`;
+  assert.equal(targetLabel(tx, me, ex).href, `${ex}/tx/0x${"ab".repeat(32)}`);
+  const tok = "eip155:1:0x1111111111111111111111111111111111111111/7";
+  assert.deepEqual(targetLabel(tok, me, ex), { label: "0x1111…1111 #7", href: `${ex}/nft/0x1111111111111111111111111111111111111111/7`, title: tok });
+  for (const plain of ["imd:launch:3737", "javascript:alert(1)", "https://evil.example/x", "https://a.imd.site/path", "eip155:8453:0x1111111111111111111111111111111111111111"])
+    assert.equal(targetLabel(plain, me, ex).href, undefined, plain);
+});
+
+test("excerpt keeps the first 40 characters on one line", () => {
+  assert.equal(excerpt("short"), "short");
+  assert.equal(excerpt("a\n b"), "a b");
+  assert.equal(excerpt("x".repeat(41)), `${"x".repeat(40)}…`);
+});
+
+test("countShown counts shown notes and replies, not hidden ones", () => {
+  const n = (id, author, parent, kind) => ({ id, author, parent, kind, block: 1n, logIndex: Number(id.slice(-2), 16) });
+  const p = (i) => `0x${i.toString(16).padStart(64, "0")}`;
+  const notes = [n(p(1), A, ZERO32, 0), n(p(2), B, p(1), 0), n(p(3), A, ZERO32, 0), n(p(4), A, p(3), 2), n(p(5), B, p(1), 1)];
+  assert.equal(countShown(buildThread(notes).items), 2);
+});

@@ -1,11 +1,11 @@
-/*! sidenotes.js 1.0 - one file, no dependencies.
+/*! sidenotes.js 1.1 - one file, no dependencies.
  * Add it with <script src="sidenotes.js" defer></script> and <div data-sidenotes="{target}"></div>.
  * Reads the Sidenotes contract through a public RPC (set data-rpc on the div to use another) and
  * shows the notes about that target as plain text. A wallet is asked only to post a note.
  */
 (function () {
   "use strict";
-  var CONFIG = {"address":"0x6225e2eacdf209fa4c28c14e645135176b805898","chainId":1,"rpcUrls":["https://ethereum-rpc.publicnode.com","https://eth.drpc.org"],"explorer":"https://etherscan.io","addChain":{"chainId":"0x1","chainName":"Ethereum","rpcUrls":["https://ethereum-rpc.publicnode.com","https://eth.drpc.org"],"nativeCurrency":{"name":"Ether","symbol":"ETH","decimals":18},"blockExplorerUrls":["https://etherscan.io"]}};
+  var CONFIG = {"address":"0x6225e2eacdf209fa4c28c14e645135176b805898","chainId":1,"rpcUrls":["https://ethereum-rpc.publicnode.com","https://eth.drpc.org"],"explorer":"https://etherscan.io","addChain":{"chainId":"0x1","chainName":"Ethereum","rpcUrls":["https://ethereum-rpc.publicnode.com","https://eth.drpc.org"],"nativeCurrency":{"name":"Ether","symbol":"ETH","decimals":18},"blockExplorerUrls":["https://etherscan.io"]},"priceFeed":{"address":"0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419","description":"ETH / USD","decimals":8}};
   var PAGE = 20; // notes read per "Show older"
 
   // ---- Keccak-256 (64-bit lanes as BigInt) ----
@@ -84,6 +84,30 @@
     return attempt();
   }
 
+  // ---- Time and cost ----
+  function ago(sec) {
+    var d = Math.max(0, Math.floor(Date.now() / 1000 - sec));
+    if (d < 60) return "just now";
+    if (d < 3600) return Math.floor(d / 60) + "m ago";
+    if (d < 86400) return Math.floor(d / 3600) + "h ago";
+    if (d < 30 * 86400) return Math.floor(d / 86400) + "d ago";
+    return new Date(sec * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  }
+  function group(n) { return n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
+  function gweiOf(wei) {
+    var h = (wei + BigInt(5000000)) / BigInt(10000000), w = h / BigInt(100), f = (h % BigInt(100)).toString().padStart(2, "0").replace(/0+$/, "");
+    return f ? group(w) + "." + f : group(w);
+  }
+  // "About 24 cents right now"; without an ETH/USD answer, gas and gwei only.
+  function costLine(gas, price, usd) {
+    if (!usd) return "About " + group(gas) + " gas at " + gweiOf(price) + " gwei right now";
+    var cents = Number(gas * price * usd.answer * BigInt(10000) / (BigInt(10) ** BigInt(18 + usd.decimals))) / 100;
+    if (cents < 1) return "Less than a cent right now";
+    if (cents < 99.5) { var c = Math.round(cents); return "About " + c + (c === 1 ? " cent" : " cents") + " right now"; }
+    return "About $" + (cents / 100).toFixed(2) + " right now";
+  }
+  function decodeStr(hex) { var d = hex.replace(/^0x/, ""); return d.length < 128 ? "" : strAt(d, parseInt(d.substr(0, 64), 16)); }
+
   // ---- Styles (override the --sn-* properties on the host page) ----
   function injectStyle() {
     if (document.getElementById("sidenotes-style")) return;
@@ -95,7 +119,8 @@
       ".sn button{font:inherit;min-height:32px;padding:4px 12px;border:1px solid var(--sn-line);border-radius:6px;background:transparent;color:inherit;cursor:pointer;margin:4px 8px 0 0}" +
       ".sn button:disabled{opacity:.6;cursor:default}.sn button:focus-visible{outline:2px solid var(--sn-accent);outline-offset:2px}" +
       ".sn textarea{font:inherit;font-size:max(16px,1em);width:100%;box-sizing:border-box;min-height:72px;padding:8px;border:1px solid var(--sn-line);border-radius:6px;background:transparent;color:inherit}" +
-      ".sn-status{min-height:1.5em;color:var(--sn-muted);font-size:.875em}";
+      ".sn-status{min-height:1.5em;color:var(--sn-muted);font-size:.875em;margin:4px 0}.sn-err{color:#a3261b}.sn-cost{color:var(--sn-muted);font-size:.875em}" +
+      ".sn-status a{color:var(--sn-accent)}";
     document.head.appendChild(st);
   }
 
@@ -113,6 +138,9 @@
     this.notes = [];
     this.next = null; // next block to read, 0 when the history is complete
     this.account = null;
+    this.times = {}; // block -> unix seconds
+    this.flash = null; // { at: note id or "top", text, hash, error }: one line next to what changed
+    this.est = {}; // estimate cache: kind|bytes -> gas
     // The composer and status stay mounted; a read replaces only the heading, list, paging and wallet line.
     root.classList.add("sn");
     root.textContent = "";
@@ -170,6 +198,79 @@
 
   Thread.prototype.say = function (msg) { if (this.status) this.status.textContent = msg; };
 
+  Thread.prototype.show = function (at, text, hash, error) {
+    this.clearFlash();
+    this.flash = { at: at, text: text, hash: hash, error: error };
+    // A new note's result goes under the post box; others go next to the note (or above the list for a hide).
+    if (at === "compose") { this.status.textContent = ""; this.status.className = "sn-status" + (error ? " sn-err" : ""); this.fillFlash(this.status); this.flashNode = null; }
+    else this.render();
+  };
+  // Removes the shown line in place, without re-rendering, so an open reply box keeps its text.
+  Thread.prototype.clearFlash = function () {
+    if (this.flashNode && this.flashNode.parentNode) this.flashNode.parentNode.removeChild(this.flashNode);
+    this.flash = null; this.flashNode = null;
+    this.status.textContent = ""; this.status.className = "sn-status";
+  };
+  // "Posted · View transaction": the link is built from a checked hash, never from note text.
+  Thread.prototype.flashEl = function () {
+    var p = el("p", "sn-status" + (this.flash.error ? " sn-err" : ""));
+    p.setAttribute("role", "status");
+    this.fillFlash(p);
+    this.flashNode = p;
+    return p;
+  };
+  Thread.prototype.fillFlash = function (p) {
+    var f = this.flash;
+    p.appendChild(document.createTextNode(f.text));
+    if (f.hash && /^0x[0-9a-fA-F]{64}$/.test(f.hash) && /^https:\/\//.test(CONFIG.explorer)) {
+      p.appendChild(document.createTextNode(f.error ? " " : " \u00b7 "));
+      var a = el("a", null, "View transaction"); a.href = CONFIG.explorer + "/tx/" + f.hash; a.target = "_blank"; a.rel = "noreferrer";
+      p.appendChild(a);
+    }
+  };
+
+  // Block timestamps for "2h ago", read once per block.
+  Thread.prototype.loadTimes = function () {
+    var self = this, need = [];
+    this.notes.forEach(function (n) { if (!self.times[n.block] && need.indexOf(n.block) < 0) need.push(n.block); });
+    if (!need.length || this.timing) return;
+    this.timing = true;
+    Promise.all(need.map(function (b) {
+      return self.call("eth_getBlockByNumber", ["0x" + b.toString(16), false]).then(function (blk) { if (blk) self.times[b] = parseInt(blk.timestamp, 16); }, function () {});
+    })).then(function () { self.timing = false; if (need.some(function (b) { return self.times[b]; })) self.render(); });
+  };
+
+  // Shared across embeds on a page: gas price for 30 s, ETH/USD for 60 s (null when it cannot be read).
+  var priceCache = { gas: null, gasAt: 0, usd: null, usdAt: 0 };
+  Thread.prototype.prices = function () {
+    var self = this, now = Date.now();
+    if (!priceCache.gas || now - priceCache.gasAt > 30000) {
+      priceCache.gasAt = now;
+      priceCache.gas = this.call("eth_gasPrice", []).then(function (g) { return BigInt(g); }, function (e) { priceCache.gas = null; throw e; });
+    }
+    var gas = priceCache.gas;
+    var f = CONFIG.priceFeed;
+    if (!priceCache.usd || now - priceCache.usdAt > 60000) {
+      priceCache.usdAt = now;
+      priceCache.usd = !f ? Promise.resolve(null) : Promise.all([
+          this.call("eth_call", [{ to: f.address, data: "0x7284e416" }, "latest"]), // description()
+          this.call("eth_call", [{ to: f.address, data: "0xfeaf968c" }, "latest"]), // latestRoundData()
+        ]).then(function (r) {
+          var d = r[1].replace(/^0x/, ""), answer = BigInt("0x" + d.substr(64, 64)), updated = parseInt(d.substr(192, 64), 16);
+          var ok = decodeStr(r[0]) === f.description && d.substr(64, 1) < "8" && answer > BigInt(0) && Date.now() / 1000 - updated < 86400;
+          return ok ? { answer: answer, decimals: f.decimals } : null;
+        }, function () { return null; });
+    }
+    return Promise.all([gas, priceCache.usd]);
+  };
+  // Estimates post(text, target, parent, kind) from current gas and calls back with one line ("" when unknown).
+  Thread.prototype.cost = function (kind, text, parent, cb) {
+    var self = this, key = kind + "|" + utf8(text).length + "|" + (this.account || "");
+    var gas = this.est[key] || (this.est[key] = this.call("eth_estimateGas", [{ from: this.account || CONFIG.address, to: CONFIG.address, data: encodePost(text, this.target, parent, kind) }])
+      .then(function (g) { return BigInt(g); }, function (e) { delete self.est[key]; throw e; }));
+    Promise.all([gas, this.prices()]).then(function (r) { cb(costLine(r[0], r[1][0], r[1][1])); }, function () { cb(""); });
+  };
+
   Thread.prototype.render = function () {
     var self = this;
     var byId = {}, likes = {}, liked = {}, hidden = {}, top = [], replies = {};
@@ -193,7 +294,9 @@
       : this.next === 0 ? "No visible notes about " + this.target + "." : "";
     function item(n) {
       var li = el("li");
-      li.appendChild(el("div", "sn-meta", short(n.author) + " · block " + n.block));
+      var meta = el("div", "sn-meta", short(n.author) + " · ");
+      var when = el("span", null, self.times[n.block] ? ago(self.times[n.block]) : "\u2026"); when.title = "Block " + n.block;
+      meta.appendChild(when); li.appendChild(meta);
       li.appendChild(el("p", "sn-text", n.text));
       var lc = Object.keys(likes[n.id] || {}).length;
       if (lc) li.appendChild(el("div", "sn-meta", lc + (lc === 1 ? " like" : " likes")));
@@ -203,13 +306,18 @@
         var hide = el("button", null, "Hide"); hide.type = "button";
         hide.onclick = function () { self.send("", n.id, 2, hide, n.author); }; li.appendChild(hide);
       }
+      var c = el("span", "sn-cost"); if (!liked[n.id] || self.account === n.author) li.appendChild(c);
+      self.cost(1, "", n.id, function (line) { c.textContent = line ? (self.account === n.author ? " Like or hide: " : " Like: ") + line[0].toLowerCase() + line.slice(1) : ""; });
+      if (self.flash && self.flash.at === n.id) li.appendChild(self.flashEl());
       var kids = el("ol"); li.appendChild(kids);
       (replies[n.id] || []).forEach(function (r) { kids.appendChild(item(r)); });
       if (!kids.firstChild) li.removeChild(kids);
       return li;
     }
     this.list.textContent = "";
+    if (this.flash && this.flash.at === "top") this.list.appendChild(this.flashEl());
     top.forEach(function (n) { self.list.appendChild(item(n)); });
+    this.loadTimes();
     this.paging.textContent = "";
     if (this.next) { var more = el("button", null, "Show older notes"); more.type = "button"; more.onclick = function () { self.load(false); }; this.paging.appendChild(more); }
     this.walletLine.textContent = "";
@@ -234,16 +342,21 @@
     var id = "sn-" + Math.random().toString(36).slice(2);
     var label = el("label", "sn-meta", parent ? "Reply to " + short(parent.author) : "Add a note about " + this.target);
     label.htmlFor = id;
-    var ta = el("textarea"); ta.id = id; ta.maxLength = 4000;
+    var ta = el("textarea"); ta.id = id; ta.maxLength = 4000; ta.placeholder = "Write a note";
     var btn = el("button", null, parent ? "Post reply" : "Post note"); btn.type = "submit";
+    var est = el("span", "sn-cost");
     var cost = el("p", "sn-meta", "Posting costs gas and the note is public forever.");
-    form.appendChild(label); form.appendChild(ta); form.appendChild(btn); form.appendChild(cost);
+    form.appendChild(label); form.appendChild(ta); form.appendChild(btn); form.appendChild(est); form.appendChild(cost);
+    var timer = null;
+    function estimate() { self.cost(0, ta.value || "Write a note", parent ? parent.id : ZERO, function (line) { est.textContent = line; }); }
+    ta.oninput = function () { clearTimeout(timer); timer = setTimeout(estimate, 400); };
+    estimate();
     form.onsubmit = function (e) {
       e.preventDefault();
       if (!ta.value.trim()) { self.say("Write something before posting."); ta.focus(); return; }
       if (utf8(ta.value).length > 4000) { self.say("A note can hold up to 4000 bytes."); return; }
       var sent = ta.value;
-      self.send(sent, parent ? parent.id : ZERO, 0, btn, null, function () { if (ta.value === sent) ta.value = ""; });
+      self.send(sent, parent ? parent.id : ZERO, 0, btn, null, function () { if (ta.value === sent) ta.value = ""; }, parent ? parent.id : "compose");
     };
     host.appendChild(form);
     if (parent) ta.focus();
@@ -252,8 +365,11 @@
   // Asks the wallet to send post(text, target, parent, kind) to this contract, then reports what
   // the receipt shows.
   // A hide passes the note's author: the wallet's account must be that author before anything is sent.
-  Thread.prototype.send = function (text, parent, kind, btn, author, onPosted) {
+  Thread.prototype.send = function (text, parent, kind, btn, author, onPosted, at) {
     var self = this, eth = window.ethereum;
+    // Where the outcome shows: under the liked or replied-to note, or above the list for a new note or a hide.
+    at = at || (kind === 1 ? parent : "top");
+    this.clearFlash(); // a new action clears any earlier error or result
     if (!eth) { this.say("Posting needs a browser wallet. Reading works without one."); return; }
     var chainHex = "0x" + CONFIG.chainId.toString(16);
     btn.disabled = true;
@@ -292,15 +408,17 @@
       var note = (r.logs || []).filter(function (l) { return l.address.toLowerCase() === CONFIG.address.toLowerCase() && l.topics[0] === TOPIC; })[0];
       var block = parseInt(r.blockNumber, 16);
       return self.load(true).then(function () {
-        if (r.status !== "0x1") self.say("The transaction failed in block " + block + ". Nothing was posted.");
-        else if (!note) self.say("The transaction was included in block " + block + " but posted no note.");
+        self.say("");
+        if (r.status !== "0x1") self.show(at, "The transaction failed in block " + block + ". Nothing was posted.", r.transactionHash, true);
+        else if (!note) self.show(at, "The transaction was included in block " + block + " but posted no note.", r.transactionHash, true);
         else {
           if (onPosted) onPosted();
-          self.say((kind === 1 ? "Like" : kind === 2 ? "Hide" : "Note") + " posted in block " + block + ", note " + short(note.topics[1]) + ".");
+          self.show(at, kind === 1 ? "Liked" : kind === 2 ? "Hidden" : "Posted", r.transactionHash, false);
         }
       });
     }).catch(function (e) {
-      self.say(e && e.code === 4001 ? "You rejected the request in your wallet." : "Unable to post: " + ((e && e.message) || e));
+      self.say("");
+      self.show(at, e && e.code === 4001 ? "You rejected the request in your wallet. Nothing was sent." : "Unable to post: " + ((e && e.message) || e), null, true);
     }).then(function () { btn.disabled = false; });
   };
 

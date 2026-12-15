@@ -4,7 +4,58 @@ Sidenotes is a shared Ethereum index of public messages that apps can find by au
 
 [Solidity source](src/Sidenotes.sol) · [JSON ABI](docs/abi/Sidenotes.json)
 
-**Status** — Contract and local tests only. Ethereum mainnet (chain ID 1) is the intended network. Independent review and resolution of every high and medium finding must precede deployment. There is no live address or Sourcify result yet. Deployment, orders, a manifest, the script and the site are outside this item.
+**Status:** live on Ethereum mainnet (chain ID 1) at `0x6225e2eacdf209fa4c28c14e645135176b805898`. Source is verified on Sourcify as a **match**: both the creation and runtime bytecode match. It is not an `exact_match`, because the build omits the metadata hash and CBOR trailer (see below). The site is at sidenotes.imd.site (ENS `sidenotes.identitymd.eth`). It is built from `web/` into `dist/`, along with the embeddable `sidenotes.js`.
+
+## Site: install, preview, rebuild
+
+Everything for the site lives in `web/`. You need Node 22.6 or later; this pass used Node 24.
+
+```sh
+cd web
+npm ci                 # install from package-lock.json
+npm run build          # ABI hash check, tsc --noEmit, vite build into ../dist, writes dist/imd-deployment.json
+npm run typecheck      # tsc --noEmit on its own
+npm test               # unit tests (note rules, formatting, the embed's Keccak/ABI code)
+npm run verify         # checks dist/imd-deployment.json against config/ and the asset hashes
+npm run preview        # serves ../dist locally
+PLAYWRIGHT_MODULE=/path/to/playwright/index.mjs node tests/e2e.mjs   # browser tests against ../dist, mock RPC and wallet
+```
+
+The export in `dist/` uses relative URLs (`base: "./"`), so it works from an IPFS gateway subpath or an ENS name. The committed `dist/` is what gets published; the host does not rebuild it. `web/config/price-feed.json` names the Chainlink ETH/USD feed (`0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419`, mainnet). The feed is used only to turn gas estimates into dollars, and the requester asked for it by name. It is the one address in use that is not in the deployment handoff. Both the site and `sidenotes.js` check that its `description()` is "ETH / USD" before using it.
+
+### This pass (thread first, times, costs, status, labels, no outside calls)
+
+1. **Order.** The description, then the plain line "Comments for anything onchain or on the web…", then the live thread with the post box. After that come "Add it to a page", conventions, the contract and the newest notes. The "Post a note" button is gone.
+2. **Times.** Notes show "2h ago" from the block's timestamp, with "Block N" as the tooltip. This applies in the thread, in replies, in the feed and in `sidenotes.js`.
+3. **Count.** The thread line counts the notes and replies it shows. Hidden notes are left out; the contract's own count is no longer used.
+4. **Cost.** An estimate from current gas sits beside Post note and Post reply, and under each note for Like and Hide, for example "About 24 cents right now". The ETH/USD rate comes from Chainlink through the same RPC. If the feed can't be read, the line shows gas and gwei only. No other prices appear.
+5. **One connect.** The header has no Connect button. "Connect wallet" sits beside the post box. Once connected, the header shows the account so you can disconnect.
+6. **Status.** Results are one line next to what changed: "Posted · View transaction", "Liked · …" or "Hidden · …", with no ids or nonces. Errors clear when the next action starts. The "your account has posted…" line is gone.
+7. **Feed.** Targets show as readable labels that link to the thing, with the full target as the tooltip. Replies read "Reply to {name}: {first 40 characters}".
+8. **Signing.** "Sign a note for someone else to send" now sits in the Contract section, closed, with one sentence on what it is for.
+9. **Placeholder.** The post box placeholder is "Write a note".
+10. **No outside calls.** Coinbase's SDK is no longer created at load. It loads only when its row in the connect sheet is pressed, and its analytics are off (`preference.telemetry: false`). Browser wallets use EIP-6963 or `window.ethereum` directly. The browser tests block every host except the configured RPCs and fail if the page tries any other. That run reported "none".
+11. **Verify.** The source was submitted to Sourcify's v2 API, with standard JSON from `forge verify-contract --show-standard-json-input`, solc 0.8.26+commit.8a97fa7a and the creation transaction. Sourcify returned `match` for both creation and runtime. The page's link now points to `repo.sourcify.dev/1/<address>`, and the page says it is verified.
+
+`sidenotes.js` keeps its embed API (`data-sidenotes`, `data-rpc`, `window.Sidenotes`) and is still one file with no dependencies. It gains the times, costs, status lines and placeholder.
+
+### Checks run on the final source
+
+| Command | Result |
+| --- | --- |
+| `npm run build` | Passed: ABI hash ok, embed ok, `tsc --noEmit` clean, vite built 12 assets (1.4 MiB) |
+| `npm test` | 12/12 passed |
+| `node tests/e2e.mjs` (Chromium headless, mock RPC with a Chainlink mock and a mock EIP-6963 wallet) | **45/45 passed**. Blocked outside hosts: none |
+| Design probe (`taste.mjs`) | 15/16 checks passed. `copy-budget` fails at 390 with 72 prose words on the first screen against a bar of 60, because of the kept description and the required plain line; see `docs/validation.md` |
+
+Limitations:
+
+- WebKit was not run.
+- No real wallet signed anything; the wallet flows use a mock EIP-1193 provider.
+- The live page was checked only through the probe's screenshot of the export, which read real mainnet data (a note by pegzeus.eth "30m ago", an estimate of about 2 cents, a count of 1).
+- The ENS reverse lookup goes through viem and the public RPC. An offchain (CCIP-read) resolver could make the browser contact that name's own gateway. No outside host was contacted in the tests.
+
+Every brief point was done; none was left out.
 
 ## Posting
 

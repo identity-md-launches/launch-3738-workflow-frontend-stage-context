@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useApp } from "./app-context";
 import { SITE_URL } from "./config";
 import { ConnectSheet } from "./wallet/ConnectSheet";
-import { Thread, useTargetStats } from "./components/Thread";
+import { Thread, type ThreadCount } from "./components/Thread";
 import { Feed } from "./components/Feed";
 import { SignedPost } from "./components/SignedPost";
 import { addressTarget } from "./lib/thread";
@@ -13,8 +13,8 @@ const SNIPPET = (target: string) =>
 export function App() {
   const { address, deployment, chain } = useApp();
   const target = addressTarget(chain.id, address);
-  const stats = useTargetStats(target);
-  const count = stats.data?.[2];
+
+  const [count, setCount] = useState<ThreadCount>("loading");
   const explorer = deployment.network.explorer;
   const rpc = deployment.network.rpcUrls[0];
 
@@ -30,12 +30,17 @@ export function App() {
             Sidenotes is one shared Ethereum index of public notes: each says who wrote it, what it is about and what it answers,
             so any app can find the notes about a thing and add its own.
           </p>
-          <p className="intro-row">
-            <a className="cta" href="#example" onClick={() => setTimeout(() => document.querySelector<HTMLTextAreaElement>("#example textarea")?.focus(), 0)}>Post a note</a>
-            <span className="meta" role="status">
-              {count === undefined ? (stats.error ? "Note count unavailable" : "Reading notes about this contract…") : <><span className="num">{count.toString()}</span> {count === 1n ? "note" : "notes"} about this contract so far</>}
-            </span>
+          <p className="plain">Comments for anything onchain or on the web, stored on Ethereum, that any site can show and add to.</p>
+        </section>
+
+        <section id="example" aria-labelledby="example-h">
+          <h2 id="example-h">Notes about this contract</h2>
+          <p className="meta" role="status">
+            {count === "error" ? "Note count unavailable" : count === "loading" ? "Reading notes about this contract…"
+              : <><span className="num">{count.shown}</span> {count.shown === 1 ? "note" : "notes"} about this contract {count.more ? "shown so far" : "so far"}</>}
           </p>
+          <Thread target={target} onCount={setCount} />
+          <p className="example-note">A working example: the thread whose target is this contract's address, <span className="mono break">{target}</span>. Notes cost gas and are public forever.</p>
         </section>
 
         <section aria-labelledby="add">
@@ -86,15 +91,12 @@ export function App() {
             <dt>ABI</dt>
             <dd><a href={`./${deployment.contracts[0].abiPath}`}>Sidenotes ABI (JSON)</a></dd>
             <dt>Source</dt>
-            <dd><a href="./Sidenotes.sol">Sidenotes.sol</a> at commit <span className="mono break">{deployment.sourceCommit.slice(0, 12)}</span>. <a href={`https://sourcify.dev/#/lookup/${address}`} target="_blank" rel="noreferrer">Check verification on Sourcify</a></dd>
+            <dd>
+              <a href="./Sidenotes.sol">Sidenotes.sol</a> at commit <span className="mono break">{deployment.sourceCommit.slice(0, 12)}</span>.
+              Verified on Sourcify: creation and runtime bytecode match. <a href={`https://repo.sourcify.dev/${chain.id}/${address}`} target="_blank" rel="noreferrer">Check verification on Sourcify</a>
+            </dd>
           </dl>
           <p>No owner, proxy, pause, token or fee, and it accepts no ETH. Text lives only in the <code>Note</code> event. <code>post</code> writes as the sender; <code>postWithSig</code> sends a note someone signed. <code>target</code>, <code>author</code> and <code>lastGlobal</code> return the blocks to read from.</p>
-        </section>
-
-        <section id="example" aria-labelledby="example-h">
-          <h2 id="example-h">Notes about this contract</h2>
-          <p>A working example: the thread whose target is this contract's address, <span className="mono break">{target}</span>. Notes cost gas and are public forever.</p>
-          <Thread target={target} />
           <SignedPost target={target} />
         </section>
 

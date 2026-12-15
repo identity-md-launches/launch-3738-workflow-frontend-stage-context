@@ -61,7 +61,7 @@ main { max-width: var(--measure); margin: 0 auto; padding: 0 var(--space-4); }
 section { padding: var(--space-6) 0; border-top: 1px solid var(--line); }
 section.intro { border-top: 0; padding-top: 0; }
 .lede { font-size: var(--size-body); }
-.intro-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.plain { margin: 0; }
 .foot { max-width: var(--measure); margin: 0 auto; padding: var(--space-6) var(--space-4) var(--space-8); }
 
 /* Controls */
@@ -97,6 +97,8 @@ textarea[aria-invalid="true"] { border-color: var(--error); }
 .composer .meta { margin: var(--space-2) 0 0; }
 .composer-connect { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
 .error { color: var(--error); }
+.composer-row .count { margin-left: auto; }
+.cost:empty { display: none; }
 
 .status { min-height: 1.5em; margin: var(--space-2) 0 0; font-size: var(--size-meta); color: var(--muted); }
 .status.failed { color: var(--error); }
@@ -135,12 +137,12 @@ textarea[aria-invalid="true"] { border-color: var(--error); }
 .replies .note { border-top: 0; padding-bottom: 0; }
 /* From the third reply level on, keep the list nesting but stop indenting, so deep chains fit 320px. */
 .replies .replies .replies { padding-left: 0; border-left: 0; }
-.thread-status { margin-top: var(--space-2); }
-.thread-status .status { margin-top: 0; }
 .note-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: var(--space-1) 0 var(--space-2); }
-.note .target { margin: 0; }
+.reply-to { margin: var(--space-1) 0 0; overflow-wrap: anywhere; }
+.when { white-space: nowrap; }
+.actions .cost { align-self: center; }
 .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.signed { margin-top: var(--space-6); }
+.signed { margin-top: var(--space-4); }
 .signed summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
 
 /* Wallet */
@@ -177,3 +179,4 @@ textarea[aria-invalid="true"] { border-color: var(--error); }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+.example-note { margin: var(--space-4) 0 0; }

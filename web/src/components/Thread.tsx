@@ -1,16 +1,18 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { useAccount, usePublicClient, useReadContract } from "wagmi";
 import { useApp } from "../app-context";
 import { targetHash, walk } from "../lib/read";
-import { buildThread, type Note } from "../lib/thread";
-import type { TxState } from "../lib/useNoteTx";
-import { ThreadReport } from "../lib/thread-report";
+import { buildThread, countShown, type Note } from "../lib/thread";
+import { useClearOnAction, type TxState } from "../lib/useNoteTx";
 import { Composer } from "./Composer";
 import { NoteView } from "./NoteView";
 import { TxStatus } from "./TxStatus";
+import { ThreadStatus } from "../lib/thread-status";
 
 const PAGE = 25;
+
+export type ThreadCount = { shown: number; more: boolean } | "loading" | "error";
 
 export function useTargetStats(target: string) {
   const { address, abi, chain } = useApp();
@@ -20,7 +22,7 @@ export function useTargetStats(target: string) {
   }) as { data?: readonly [bigint, bigint, bigint]; isLoading: boolean; error: Error | null; refetch: () => void };
 }
 
-export function Thread({ target }: { target: string }) {
+export function Thread({ target, onCount }: { target: string; onCount?: (c: ThreadCount) => void }) {
   const { address: contract, abi, chain } = useApp();
   const client = usePublicClient({ chainId: chain.id });
   const { address: me } = useAccount();
@@ -40,17 +42,26 @@ export function Thread({ target }: { target: string }) {
   for (const p of pages.data?.pages ?? []) for (const n of p.notes) seen.set(n.id, n);
   const { items } = buildThread([...seen.values()], me);
   const [latest, setLatest] = useState<TxState>({ phase: "idle" });
+  useClearOnAction(() => setLatest({ phase: "idle" }));
+
+  const failed = !!(stats.error || pages.error);
+  const loading = stats.isLoading || pages.isLoading;
+  const shown = countShown(items);
+  const more = !!pages.hasNextPage;
+  useEffect(() => {
+    onCount?.(failed ? "error" : loading ? "loading" : last === 0n ? { shown: 0, more: false } : { shown, more });
+  }, [failed, loading, shown, more, last, onCount]);
 
   return (
-    <ThreadReport.Provider value={setLatest}>
+    <ThreadStatus.Provider value={setLatest}>
     <div className="thread">
       <Composer target={target} />
-      <AuthorLine />
-      {stats.error || pages.error ? (
+      {latest.phase !== "idle" && <TxStatus state={latest} />}
+      {failed ? (
         <p className="status failed" role="alert">
           Unable to read notes from the public RPC. <button className="link-btn" onClick={() => { stats.refetch(); pages.refetch(); }}>Try again</button>
         </p>
-      ) : stats.isLoading || pages.isLoading ? (
+      ) : loading ? (
         <p className="meta" role="status">Reading notes…</p>
       ) : last === 0n ? (
         <p className="empty">No notes about this contract yet. Yours would be the first.</p>
@@ -64,29 +75,7 @@ export function Thread({ target }: { target: string }) {
           {pages.isFetchingNextPage ? "Reading…" : "Show older notes"}
         </button>
       )}
-      <div className="thread-status">
-        {latest.phase !== "idle" && <span className="meta">Latest reply, like or hide:</span>}
-        <TxStatus state={latest} />
-      </div>
     </div>
-    </ThreadReport.Provider>
-  );
-}
-
-/** Live author(address) for the connected account. */
-function AuthorLine() {
-  const { address: contract, abi, chain } = useApp();
-  const { address, chainId } = useAccount();
-  const { data } = useReadContract({
-    address: contract, abi, functionName: "author", args: address ? [address] : undefined, chainId: chain.id,
-    query: { enabled: !!address },
-  }) as { data?: readonly [bigint, bigint] };
-  if (!address || chainId !== chain.id || !data) return null;
-  const [nonce, lastBlock] = data;
-  return (
-    <p className="meta">
-      Your account has posted <span className="num">{nonce.toString()}</span> {nonce === 1n ? "note" : "notes"} of any kind
-      {lastBlock > 0n ? <>, most recently in block <span className="num">{lastBlock.toString()}</span></> : null}.
-    </p>
+    </ThreadStatus.Provider>
   );
 }

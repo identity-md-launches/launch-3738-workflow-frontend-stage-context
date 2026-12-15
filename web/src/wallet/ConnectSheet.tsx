@@ -3,6 +3,7 @@ import { useAccount, useConnect, useDisconnect, type Connector } from "wagmi";
 import { WALLET_ICONS } from "./wallet-icons";
 import { OPEN_IN, isMobileBrowser } from "./open-in";
 import { useApp } from "../app-context";
+import { coinbaseConnector } from "../config";
 import { shortAddress } from "../lib/thread";
 
 const svg = (s: string) => (s.startsWith("data:") ? s : `data:image/svg+xml;utf8,${encodeURIComponent(s)}`);
@@ -28,7 +29,10 @@ const OPEN_EVENT = "sidenotes:connect";
 /** Opens the wallet sheet from elsewhere on the page; focus returns to `from` when it closes. */
 export const openConnect = (from?: HTMLElement | null) => dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: from ?? null }));
 
-/** The connect control and its sheet. Connected on the wrong chain it becomes "Switch to <chain>". */
+/**
+ * The wallet sheet, opened by "Connect wallet" beside the post box. The header shows only the
+ * connected account (or "Switch to <chain>"); there is no second connect button.
+ */
 export function ConnectSheet() {
   const { chain, deployment } = useApp();
   const mobile = isMobileBrowser();
@@ -71,8 +75,9 @@ export function ConnectSheet() {
   const named = connectors.some((c) => c.type === "injected" && c.id !== "injected");
   // Named EIP-6963 wallets always show. The generic row needs window.ethereum, which a phone browser
   // without a wallet lacks; there the "Open in" links stand in for it.
-  const listed = [...connectors.filter((c) => c.type === "injected"), ...connectors.filter((c) => c.type !== "injected")]
+  const listed = connectors.filter((c) => c.type === "injected")
     .filter((c) => !(c.id === "injected" && (named || mobile)));
+  const coinbasePending = isPending && variables?.connector && !("uid" in variables.connector);
   const label = (c: Connector) =>
     c.id === "injected" ? "Browser wallet" : c.id === "coinbaseWalletSDK" && mobile ? "Coinbase Smart Wallet" : c.name;
   const icon = (c: Connector) => c.icon ?? (WALLET_ICONS[c.id] ? svg(WALLET_ICONS[c.id]) : undefined);
@@ -105,7 +110,6 @@ export function ConnectSheet() {
   }
   return (
     <div className="wallet">
-      <button ref={opener} className="cta" onClick={() => { returnTo.current = null; setNote(""); setOpen(true); }}>Connect</button>
       <dialog ref={sheet} className="sheet" aria-labelledby="sheet-title"
         onClose={() => { setOpen(false); (returnTo.current ?? opener.current)?.focus(); }}
         onClick={(e) => { if (e.target === e.currentTarget) setOpen(false); }}
@@ -134,6 +138,10 @@ export function ConnectSheet() {
                 <span>{label(c)}{isPending && variables?.connector === c ? " · opening…" : ""}</span>
               </button>
             ))}
+            <button className="row" onClick={() => { setNote(""); connect({ connector: coinbaseConnector() }); }} disabled={isPending}>
+              <span className="ic"><img width={28} height={28} src={svg(WALLET_ICONS.coinbaseWalletSDK)} alt="" /></span>
+              <span>{mobile ? "Coinbase Smart Wallet" : "Coinbase Wallet"}{coinbasePending ? " · opening…" : ""}</span>
+            </button>
             {note && <p className="wallet-note" role="status">{note}</p>}
             <p className="meta">Sidenotes asks your wallet only to post or sign a note on its contract.</p>
           </div>

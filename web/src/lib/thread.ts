@@ -74,3 +74,6 @@ export const kindName = (k: number) => (k === 0 ? "note" : k === 1 ? "like" : k 
 
 /** Sidenotes target convention for an address on a chain. */
 export const addressTarget = (chainId: number, address: string) => `eip155:${chainId}:${address.toLowerCase()}`;
+
+/** Notes a thread shows, replies included: hidden notes, likes and hides are not counted. */
+export const countShown = (items: ThreadItem[]): number => items.reduce((n, it) => n + 1 + countShown(it.replies), 0);

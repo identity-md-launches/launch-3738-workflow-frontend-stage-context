@@ -1,15 +1,16 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BaseError, ContractFunctionRevertedError, UserRejectedRequestError, parseEventLogs, type Hash } from "viem";
 import { useAccount, usePublicClient, useWriteContract } from "wagmi";
 import { useQueryClient } from "@tanstack/react-query";
 import { useApp } from "../app-context";
-import { shortAddress } from "./thread";
+import { announceAction, onAction } from "./action-bus";
 
 export type TxState =
   | { phase: "idle" }
   | { phase: "checking" | "signing"; message: string }
   | { phase: "pending"; message: string; hash: Hash }
-  | { phase: "done" | "failed"; message: string; hash?: Hash };
+  | { phase: "done"; message: string; hash: Hash; kind: number }
+  | { phase: "failed"; message: string; hash?: Hash };
 
 export function explainError(e: unknown): string {
   if (e instanceof BaseError) {
@@ -21,9 +22,17 @@ export function explainError(e: unknown): string {
   return (e as Error)?.message ?? String(e);
 }
 
+/** Clears a shown error as soon as any other action on the page starts. */
+export function useClearOnAction(clear: () => void) {
+  const ref = useRef(clear);
+  ref.current = clear;
+  useEffect(() => onAction(() => ref.current()), []);
+}
+
 /**
  * Sends one write to the Sidenotes contract: simulate first (to show a revert before the wallet
- * opens), then ask the wallet, then report only what the receipt shows.
+ * opens), then ask the wallet, then report only what the receipt shows. `report` receives every
+ * state, so a parent can show the outcome next to what changed.
  */
 export function useNoteTx(report?: (s: TxState) => void) {
   const { address: contract, abi, chain } = useApp();
@@ -32,12 +41,19 @@ export function useNoteTx(report?: (s: TxState) => void) {
   const { writeContractAsync } = useWriteContract();
   const qc = useQueryClient();
   const [state, setLocal] = useState<TxState>({ phase: "idle" });
-  const setState = (s: TxState) => { setLocal(s); if (report && (s.phase === "done" || (s.phase === "failed" && s.hash))) report(s); };
+  const me = useRef(Symbol("tx")).current;
+  const setState = (s: TxState) => { setLocal(s); report?.(s); };
+  const current = useRef(state);
+  current.current = state;
+  useEffect(() => onAction((from) => {
+    if (from !== me && current.current.phase === "failed") setState({ phase: "idle" });
+  }), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ready = isConnected && chainId === chain.id;
   const blocker = !isConnected ? "Connect a wallet to post." : chainId !== chain.id ? `Switch your wallet to ${chain.name} to post.` : "";
 
   async function send(functionName: "post" | "postWithSig", args: readonly unknown[]): Promise<boolean> {
+    announceAction(me);
     if (!ready || !client || !address) { setState({ phase: "failed", message: blocker }); return false; }
     try {
       setState({ phase: "checking", message: "Checking the transaction…" });
@@ -46,20 +62,19 @@ export function useNoteTx(report?: (s: TxState) => void) {
       const hash = await writeContractAsync({ address: contract, abi, functionName, args, chainId: chain.id });
       setState({ phase: "pending", message: "Waiting for the transaction to be included…", hash });
       const receipt = await client.waitForTransactionReceipt({ hash });
-      await qc.invalidateQueries();
       if (receipt.status !== "success") {
         setState({ phase: "failed", message: `The transaction failed in block ${receipt.blockNumber}. Nothing was posted.`, hash });
         return false;
       }
       const notes = parseEventLogs({ abi, logs: receipt.logs, eventName: "Note" })
-        .filter((l) => l.address.toLowerCase() === contract.toLowerCase()) as unknown as { args: { id: Hash; kind: number; nonce: bigint; parent: Hash } }[];
+        .filter((l) => l.address.toLowerCase() === contract.toLowerCase()) as unknown as { args: { kind: number } }[];
       if (!notes.length) {
         setState({ phase: "failed", message: `The transaction was included in block ${receipt.blockNumber} but emitted no note.`, hash });
         return false;
       }
-      const n = notes[0].args;
-      const what = n.kind === 1 ? "Like" : n.kind === 2 ? "Hide" : /^0x0+$/.test(n.parent) ? "Note" : "Reply";
-      setState({ phase: "done", message: `${what} ${shortAddress(n.id)} recorded in block ${receipt.blockNumber} (author nonce ${n.nonce}).`, hash });
+      const kind = Number(notes[0].args.kind);
+      setState({ phase: "done", message: kind === 1 ? "Liked" : kind === 2 ? "Hidden" : "Posted", hash, kind });
+      await qc.invalidateQueries({ predicate: (q) => !["blockTime", "ethUsd", "gasPrice"].includes(String(q.queryKey[0])) });
       return true;
     } catch (e) {
       setState({ phase: "failed", message: explainError(e) });
@@ -67,5 +82,5 @@ export function useNoteTx(report?: (s: TxState) => void) {
     }
   }
   const busy = state.phase === "checking" || state.phase === "signing" || state.phase === "pending";
-  return { state, send, ready, blocker, busy, connected: isConnected, reset: () => setLocal({ phase: "idle" }) };
+  return { state, send, ready, blocker, busy, connected: isConnected, announce: () => announceAction(me) };
 }

@@ -33,6 +33,8 @@ const embedConfig = {
   rpcUrls: net.network.rpcUrls,
   explorer: net.network.explorer,
   addChain: net.walletAddChain,
+  priceFeed: (({ address, description, decimals, chainId }) => (chainId === handoff.chainId ? { address, description, decimals } : null))(
+    JSON.parse(readFileSync(join(web, "config/price-feed.json"), "utf8"))),
 };
 const src = readFileSync(join(web, "embed/sidenotes.src.js"), "utf8");
 const marker = /\/\*@CONFIG\*\/[\s\S]*?\/\*@END\*\//;
