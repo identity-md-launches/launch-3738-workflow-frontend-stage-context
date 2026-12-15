@@ -68,7 +68,13 @@ export function usableUsd<T>(q: { status: string; data?: T }): T | undefined {
   return q.status === "success" ? q.data : undefined;
 }
 
-export type CostQuote = { line: string; pending: boolean };
+/**
+ * `ready` is true only when `line` holds an estimate for the current arguments (gas and gas price
+ * both read; dollars only when the feed also answered). Every action holds until its quote is ready,
+ * so the wallet never opens before the cost is shown. `unavailable` is set while a read failed and
+ * is being retried.
+ */
+export type CostQuote = { line: string; pending: boolean; ready: boolean; unavailable?: boolean };
 
 /**
  * "About 24 cents right now" for post(text, target, parent, kind), estimated from current gas.
@@ -89,6 +95,8 @@ export function useCost(args: { text: string; target: string; parent: `0x${strin
     enabled: !!client && !!debounced,
     staleTime: 60_000,
     retry: 1,
+    // A failed estimate is retried, so an action held on it is not held for good.
+    refetchInterval: (q) => (q.state.status === "error" ? 15_000 : false),
     queryFn: () => client!.estimateContractGas({
       address: contract, abi, functionName: "post",
       args: [debounced!.text, debounced!.target, debounced!.parent, debounced!.kind],
@@ -98,10 +106,14 @@ export function useCost(args: { text: string; target: string; parent: `0x${strin
   });
   const price = useGasPrice();
   const usd = useEthUsd();
-  if (!args) return { line: "", pending: false };
+  if (!args) return { line: "", pending: false, ready: false };
   // The draft changed since the last estimate, or the estimate for it is still loading.
   if (keyOf(debounced) !== key || gas.isFetching && gas.data === undefined || (gas.isPending && gas.fetchStatus !== "idle"))
-    return { line: "", pending: true };
-  if (gas.data === undefined || price.data === undefined) return { line: "", pending: price.isPending && price.fetchStatus !== "idle" };
-  return { line: costLine(gas.data, price.data, usableUsd(usd)), pending: false };
+    return { line: "", pending: true, ready: false };
+  if (gas.data === undefined || price.data === undefined) {
+    const loading = price.data === undefined && price.fetchStatus !== "idle" && !price.isError;
+    return { line: "", pending: loading, ready: false, unavailable: !loading && (gas.isError || price.isError) };
+  }
+  // Only the ETH/USD feed can be missing here: the quote is then gas and gwei, and still usable.
+  return { line: costLine(gas.data, price.data, usableUsd(usd)), pending: false, ready: true };
 }

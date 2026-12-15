@@ -9,7 +9,8 @@ import { Composer } from "./Composer";
 import { Name } from "./Name";
 import { TxStatus } from "./TxStatus";
 import { When } from "./When";
-import { Cost } from "./Cost";
+import { CostLine } from "./Cost";
+import { useCost } from "../lib/chain-data";
 import { ThreadStatus } from "../lib/thread-status";
 
 export function NoteView({ item }: { item: ThreadItem }) {
@@ -28,23 +29,27 @@ export function NoteView({ item }: { item: ThreadItem }) {
   useClearOnAction(() => setShown((s) => (s.phase === "failed" ? { phase: "idle" } : s)));
   const [replying, setReplying] = useState(false);
   const mine = !!address && address.toLowerCase() === note.author.toLowerCase();
+  // Like and Hide show their cost before the wallet opens: both wait until this quote is ready.
+  const showCost = !likedByMe || mine;
+  const quote = useCost(showCost ? { text: "", target: note.target, parent: note.id, kind: 1 } : null);
+  const held = !quote.ready;
   return (
     <li className="note">
       <div className="meta"><Name address={note.author} /> · <When block={note.block} /></div>
       <p className="note-text">{note.text}</p>
       <div className="actions">
         <button className="link-btn" aria-expanded={replying} onClick={() => { announceAction(REPLY); setReplying((r) => !r); }}>Reply</button>
-        <button className="link-btn" disabled={!tx.ready || tx.busy || likedByMe} title={tx.blocker || undefined}
-          onClick={() => tx.send("post", ["", note.target, note.id, 1])}>
+        <button className="link-btn" disabled={!tx.ready || tx.busy || likedByMe || held} title={tx.blocker || undefined}
+          onClick={() => { if (!held) tx.send("post", ["", note.target, note.id, 1]); }}>
           {likedByMe ? "Liked" : "Like"}{likes ? ` · ${likes}` : ""}
         </button>
         {mine && (
-          <button className="link-btn" disabled={!tx.ready || tx.busy}
-            onClick={() => { tx.announce(); if (confirm("Hide this note? Apps stop showing it, but its log stays public.")) tx.send("post", ["", note.target, note.id, 2]); }}>
+          <button className="link-btn" disabled={!tx.ready || tx.busy || held}
+            onClick={() => { if (held) return; tx.announce(); if (confirm("Hide this note? Apps stop showing it, but its log stays public.")) tx.send("post", ["", note.target, note.id, 2]); }}>
             Hide
           </button>
         )}
-        {!likedByMe || mine ? <Cost prefix={mine ? "Like or hide:" : "Like:"} args={{ text: "", target: note.target, parent: note.id, kind: 1 }} /> : null}
+        {showCost ? <CostLine prefix={mine ? "Like or hide:" : "Like:"} quote={quote} /> : null}
       </div>
       {shown.phase !== "idle" && <TxStatus state={shown} />}
       {replying && <Composer target={note.target} parent={note} autoFocus report={report} onDone={() => setReplying(false)} />}

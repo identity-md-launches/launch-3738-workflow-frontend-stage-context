@@ -38,7 +38,7 @@ const COST = "About 47 cents right now";
 const THIRD = "0x00000000000000000000000000000000000000c3";
 const chain = {};
 function reset(seed) {
-  Object.assign(chain, { block: 26631400, logs: [], receipts: new Map(), targets: new Map(), authors: new Map(), lastGlobal: 0, sends: 0, fail: false, batching: false, noPrice: false, gasPrice: 10n ** 9n, holdBlocks: null });
+  Object.assign(chain, { block: 26631400, logs: [], receipts: new Map(), targets: new Map(), authors: new Map(), lastGlobal: 0, sends: 0, fail: false, batching: false, noPrice: false, gasPrice: 10n ** 9n, holdBlocks: null, holdEstimate: null });
   seed?.();
 }
 /** Emits everything `fn` emits into one new block, with increasing log indices. */
@@ -248,6 +248,8 @@ console.log("browser:", browserName);
 const external = new Set(); // hosts other than the configured RPCs the page tried to reach (blocked here)
 const results = [];
 async function step(name, fn) {
+  // ONLY=<regex> runs just the matching steps (the others are skipped, not counted).
+  if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) return;
   try { await fn(); results.push(["ok", name]); console.log("ok  ", name); }
   catch (e) { results.push(["FAIL", name, e.message]); console.log("FAIL", name, "\n     ", e.message.split("\n").slice(0, 6).join("\n      ")); }
 }
@@ -263,6 +265,8 @@ async function newPage(width, { wallet = true, startChain = "0xaa36a7", authoriz
       const body = JSON.parse(route.request().postData());
       // A test can hold block reads (timestamps) while everything else answers.
       if (chain.holdBlocks && [body].flat().some((b) => b.method === "eth_getBlockByNumber")) await chain.holdBlocks;
+      // ...or hold gas estimates while history and every other read answers.
+      if (chain.holdEstimate && [body].flat().some((b) => b.method === "eth_estimateGas")) await chain.holdEstimate;
       const one = (b) => { try { return { jsonrpc: "2.0", id: b.id, result: handle(b.method, b.params ?? []) }; } catch (e) { return { jsonrpc: "2.0", id: b.id, error: e }; } };
       await route.fulfill({ contentType: "application/json", body: JSON.stringify(Array.isArray(body) ? body.map(one) : one(body)) });
     });
@@ -672,6 +676,132 @@ await step(`connected page has no horizontal overflow and no errors ${W}`, async
 });
 await page.context().close();
 }
+
+// 2b. Review findings: the cost shows before the wallet opens for Like and Hide, and a late failed
+// receipt from an older action never sits beside a newer success. Site and embed.
+function holdEstimates() { let release; chain.holdEstimate = new Promise((r) => { release = r; }); return () => { chain.holdEstimate = null; release(); }; }
+const costLower = `${COST[0].toLowerCase()}${COST.slice(1)}`;
+async function connectSite(page) {
+  const thread = page.locator("#example");
+  await thread.getByRole("button", { name: "Connect wallet" }).first().click();
+  await page.getByRole("dialog", { name: "Connect a wallet" }).getByRole("button", { name: "Test Wallet" }).click();
+  await thread.getByText("The note is public forever.").first().waitFor({ timeout: 15000 });
+  return thread;
+}
+const sends = (page) => page.evaluate(() => window.__wallet.calls.filter((c) => c === "eth_sendTransaction").length);
+for (const width of [390, 1280]) {
+  await step(`site: Like and Hide wait for their gas estimate @${width}`, async () => {
+    reset(seedDefault);
+    const release = holdEstimates();
+    const page = await newPage(width, { startChain: "0x1" });
+    await page.goto(`${base}/preview/`);
+    const thread = await connectSite(page);
+    const other = thread.locator(".note", { hasText: "Older linked note" }).first().locator(":scope > .actions");
+    const own = thread.locator(".note", { hasText: "<b>Plain text only</b>" }).first().locator(":scope > .actions");
+    await other.getByText("Like: estimating gas…").waitFor({ timeout: 15000 });
+    await own.getByText("Like or hide: estimating gas…").waitFor({ timeout: 15000 });
+    assert.ok(await other.getByRole("button", { name: /^Like/ }).isDisabled(), "Like enabled before its estimate");
+    assert.ok(await own.getByRole("button", { name: "Hide" }).isDisabled(), "Hide enabled before its estimate");
+    page.on("dialog", (d) => d.accept());
+    await other.getByRole("button", { name: /^Like/ }).click({ force: true });
+    await own.getByRole("button", { name: "Hide" }).click({ force: true });
+    await page.waitForTimeout(800);
+    assert.equal(await sends(page), 0, "wallet opened before the estimate");
+    release();
+    await other.getByText(`Like: ${costLower}`).waitFor({ timeout: 15000 });
+    await own.getByText(`Like or hide: ${costLower}`).waitFor({ timeout: 15000 });
+    assert.ok(await other.getByRole("button", { name: /^Like/ }).isEnabled());
+    assert.ok(await own.getByRole("button", { name: "Hide" }).isEnabled());
+    await other.getByRole("button", { name: /^Like/ }).click();
+    await thread.locator(".note", { hasText: "Older linked note" }).first().locator(":scope > .status").getByText(/^Posted · View transaction$/).waitFor({ timeout: 20000 });
+    assert.equal(await sends(page), 1);
+    await page.context().close();
+  });
+}
+await step("site: Like and Hide keep the gas-and-gwei quote usable when only ETH/USD fails", async () => {
+  reset(seedDefault);
+  chain.noPrice = true;
+  const page = await newPage(390, { startChain: "0x1" });
+  await page.goto(`${base}/preview/`);
+  const thread = await connectSite(page);
+  const own = thread.locator(".note", { hasText: "<b>Plain text only</b>" }).first().locator(":scope > .actions");
+  await own.getByText("Like or hide: about 196,608 gas at 1 gwei right now").waitFor({ timeout: 20000 });
+  assert.ok(await own.getByRole("button", { name: "Hide" }).isEnabled());
+  await page.context().close();
+});
+await step("site: a late failed receipt never shows beside a newer success @390", async () => {
+  reset(seedDefault);
+  const page = await newPage(390, { startChain: "0x1" });
+  await page.goto(`${base}/preview/`);
+  const thread = await connectSite(page);
+  const like = () => thread.locator(".note", { hasText: "Older linked note" }).first();
+  await like().locator(":scope > .actions").getByText(/^Like: about/).waitFor({ timeout: 20000 });
+  await page.evaluate(() => { window.__wallet.holdNext = true; });
+  const before = chain.sends;
+  await thread.locator("textarea").first().fill("FAIL_ONCHAIN");
+  await thread.getByRole("button", { name: "Post note" }).click();
+  await page.waitForFunction(() => typeof window.__wallet.release === "function");
+  await like().locator(":scope > .actions").getByRole("button", { name: /^Like/ }).click();
+  await like().locator(":scope > .status").getByText(/^Posted · View transaction$/).waitFor({ timeout: 20000 });
+  await page.evaluate(() => { const r = window.__wallet.release; window.__wallet.release = null; r(); });
+  await page.waitForFunction(() => window.__wallet.sent.length === 2, null, { timeout: 15000 });
+  await thread.getByRole("button", { name: "Post note" }).waitFor({ timeout: 15000 }); // no longer "Posting…"
+  await page.waitForTimeout(2000);
+  assert.equal(chain.sends, before + 2);
+  assert.equal(chain.receipts.get(chain.logs.at(-1).transactionHash).status, "0x1");
+  assert.equal(await page.getByText(/The transaction failed in block/).count(), 0, "late failed receipt shown beside a newer success");
+  await like().locator(":scope > .status").getByText(/^Posted · View transaction$/).waitFor();
+  await page.context().close();
+});
+await step("sidenotes.js: Like and Hide wait for their gas estimate", async () => {
+  reset(seedDefault);
+  const release = holdEstimates();
+  const p = await newPage(390, { startChain: "0x1", authorized: true });
+  await p.goto(`${base}/embed.html`);
+  const root = p.locator("[data-sidenotes]");
+  const other = () => root.locator("li", { hasText: "Older linked note" }).first();
+  const own = () => root.locator("li", { hasText: "<b>Plain text only</b>" }).first();
+  await own().locator(":scope > button", { hasText: "Hide" }).waitFor({ timeout: 15000 });
+  await other().locator(":scope > .sn-cost", { hasText: "Like: estimating gas…" }).waitFor({ timeout: 15000 });
+  assert.ok(await other().locator(":scope > button", { hasText: "Like" }).isDisabled(), "embed Like enabled before its estimate");
+  assert.ok(await own().locator(":scope > button", { hasText: "Hide" }).isDisabled(), "embed Hide enabled before its estimate");
+  await other().locator(":scope > button", { hasText: "Like" }).click({ force: true });
+  await own().locator(":scope > button", { hasText: "Hide" }).click({ force: true });
+  await p.waitForTimeout(800);
+  assert.equal(await sends(p), 0, "embed wallet opened before the estimate");
+  release();
+  await other().locator(":scope > .sn-cost", { hasText: `Like: ${costLower}` }).waitFor({ timeout: 15000 });
+  await own().locator(":scope > .sn-cost", { hasText: `Like or hide: ${costLower}` }).waitFor({ timeout: 15000 });
+  assert.ok(await other().locator(":scope > button", { hasText: "Like" }).isEnabled());
+  assert.ok(await own().locator(":scope > button", { hasText: "Hide" }).isEnabled());
+  await other().locator(":scope > button", { hasText: "Like" }).click();
+  await other().locator(":scope > .sn-status", { hasText: /^Posted · View transaction$/ }).waitFor({ timeout: 20000 });
+  assert.equal(await sends(p), 1);
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+await step("sidenotes.js: a late failed receipt never shows beside a newer success", async () => {
+  reset(seedDefault);
+  const p = await newPage(390, { startChain: "0x1", authorized: true });
+  await p.goto(`${base}/embed.html`);
+  const root = p.locator("[data-sidenotes]");
+  const other = () => root.locator("li", { hasText: "Older linked note" }).first();
+  await other().locator(":scope > .sn-cost", { hasText: /Like: about/ }).waitFor({ timeout: 20000 });
+  await p.evaluate(() => { window.__wallet.holdNext = true; });
+  await root.locator("form.sn-compose textarea").fill("FAIL_ONCHAIN");
+  await root.locator("form.sn-compose .sn-cost", { hasText: /^About/ }).waitFor({ timeout: 15000 });
+  await root.getByRole("button", { name: "Post note" }).click();
+  await p.waitForFunction(() => typeof window.__wallet.release === "function");
+  await other().locator(":scope > button", { hasText: "Like" }).click();
+  await other().locator(":scope > .sn-status", { hasText: /^Posted · View transaction$/ }).waitFor({ timeout: 20000 });
+  await p.evaluate(() => { const r = window.__wallet.release; window.__wallet.release = null; r(); });
+  await p.waitForFunction(() => window.__wallet.sent.length === 2, null, { timeout: 15000 });
+  await p.waitForTimeout(4500); // the embed polls receipts every 3 s
+  assert.equal(await root.getByText(/The transaction failed in block/).count(), 0, "embed: late failed receipt shown beside a newer success");
+  await other().locator(":scope > .sn-status", { hasText: /^Posted · View transaction$/ }).waitFor();
+  assert.ok(await root.getByRole("button", { name: "Post note" }).isEnabled(), "embed Post note stayed held");
+  await p.context().close();
+});
 
 // 3. The standalone embed on a host page: reads, order, then post, reply, like and hide.
 for (const width of [390, 1280]) {

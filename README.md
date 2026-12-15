@@ -39,6 +39,15 @@ The export in `dist/` uses relative URLs (`base: "./"`), so it works from an IPF
 
 `sidenotes.js` keeps its embed API (`data-sidenotes`, `data-rpc`, `window.Sidenotes`) and is still one file with no dependencies. It gains the times, costs, status lines and placeholder.
 
+### Revision after review (pass 5)
+
+Both findings were reproduced in a browser before they were fixed. With `ONLY=…` set, the six new steps ran against the previous export: **1/6 passed**. Only the feed-failure control step, which exercised no reported fault, passed.
+
+| Finding | Reproduced on the previous export | Fix |
+| --- | --- | --- |
+| Like and Hide could open the wallet before their gas estimate appeared | Yes. With `eth_estimateGas` held, the site showed "Like: estimating gas…" with Like and Hide enabled; the embed's cost span was empty and its buttons were enabled | Site: `NoteView` reads the quote itself (`useCost`) and disables Like and Hide until `quote.ready` is true, meaning gas and gas price are both read. The click handlers check the same flag. The composer now waits on `ready` instead of `!pending`. Embed: Like and Hide start disabled beside "Like: estimating gas…" and are enabled only when a quote line arrives. Both sides keep the gas-and-gwei quote usable when only the ETH/USD feed fails. If gas or gas price can't be read, the line says "gas estimate unavailable, retrying…"; the site retries every 15s and the embed after 15s |
+| A late failed receipt appeared beside a newer successful receipt | Yes. A held `FAIL_ONCHAIN` post released after a newer Like showed "The transaction failed in block …" next to the Like's "Posted · View transaction", on the site and in the embed | `useNoteTx.ts`: the status-0 and no-`Note` branches check `latestAction() === mine` before they publish a failure. An older action is set back to idle, so its "Posting…" is released and the newer receipt stays. Embed: the same check against `seq` before `show()` |
+
 ### Revision after review (pass 4)
 
 Each reported finding was reproduced with a browser test before it was fixed. Every new test fails on the previous export and passes on this one.
@@ -63,10 +72,11 @@ Not covered by a browser test: the range-limit fallback for a reply's parent. Th
 
 | Command | Result |
 | --- | --- |
-| `npm run build` | Passed: ABI hash ok, embed ok, `tsc --noEmit` clean, vite built 12 assets (1418 KiB) |
+| `npm run build` | Passed: ABI hash ok, embed ok, `tsc --noEmit` clean, vite built 12 assets (1419 KiB) |
+| `npm run typecheck` | Passed (`tsc --noEmit`) |
 | `npm test` | 12/12 passed |
 | `npm run verify` | Passed: 12 assets, 1.39 MiB |
-| `node tests/e2e.mjs` (Chromium headless shell 1248, mock RPC with a Chainlink mock and a mock EIP-6963 wallet) | **54/54 passed**. Blocked outside hosts: none. The same test file run against the previous export (HEAD `dist/`) gave 32/54; the new steps fail there for the reasons the review findings describe |
+| `node tests/e2e.mjs` (Chromium headless shell, mock RPC with a Chainlink mock and a mock EIP-6963 wallet) | **60/60 passed**. Blocked outside hosts: none. The six new pass-5 steps gave 1/6 against the previous export |
 | Design probe (`taste.mjs`) | 15/16 checks passed. `copy-budget` fails at 390 with 72 prose words on the first screen against a bar of 60, because of the kept description and the required plain line; see `docs/validation.md` |
 
 Limitations:

@@ -321,13 +321,31 @@
       var lc = Object.keys(likes[n.id] || {}).length;
       if (lc) li.appendChild(el("div", "sn-meta", lc + (lc === 1 ? " like" : " likes")));
       var reply = el("button", null, "Reply"); reply.type = "button"; reply.onclick = function () { self.seq++; self.clearFlash(); self.compose(li, n); }; li.appendChild(reply);
-      if (!liked[n.id]) { var like = el("button", null, "Like"); like.type = "button"; like.onclick = function () { self.send("", n.id, 1, like); }; li.appendChild(like); }
+      // Like and Hide show their cost before the wallet opens: both stay held until the quote is shown.
+      var held = [];
+      function hold(b) { b.__held = true; b.disabled = true; held.push(b); }
+      if (!liked[n.id]) { var like = el("button", null, "Like"); like.type = "button"; hold(like); like.onclick = function () { if (!like.__held) self.send("", n.id, 1, like); }; li.appendChild(like); }
       if (self.account && self.account === n.author) {
-        var hide = el("button", null, "Hide"); hide.type = "button";
-        hide.onclick = function () { self.send("", n.id, 2, hide, n.author); }; li.appendChild(hide);
+        var hide = el("button", null, "Hide"); hide.type = "button"; hold(hide);
+        hide.onclick = function () { if (!hide.__held) self.send("", n.id, 2, hide, n.author); }; li.appendChild(hide);
       }
-      var c = el("span", "sn-cost"); if (!liked[n.id] || self.account === n.author) li.appendChild(c);
-      self.quote(c, function () { self.cost(1, "", n.id, function (line) { c.textContent = line ? (self.account === n.author ? " Like or hide: " : " Like: ") + line[0].toLowerCase() + line.slice(1) : ""; }); });
+      var c = el("span", "sn-cost"), label = self.account === n.author ? " Like or hide: " : " Like: ";
+      if (!liked[n.id] || self.account === n.author) li.appendChild(c);
+      if (held.length) c.textContent = label + "estimating gas\u2026";
+      var retry = null;
+      function price() {
+        self.cost(1, "", n.id, function (line) {
+          if (line) {
+            c.textContent = label + line[0].toLowerCase() + line.slice(1);
+            held.forEach(function (b) { b.__held = false; b.disabled = !!b.__sending; });
+          } else if (held.some(function (b) { return b.__held; })) {
+            // Gas or gas price could not be read: keep the actions held and try again shortly.
+            c.textContent = label + "gas estimate unavailable, retrying\u2026";
+            clearTimeout(retry); retry = setTimeout(function () { if (c.isConnected) price(); }, 15000);
+          } else c.textContent = "";
+        });
+      }
+      self.quote(c, price);
       if (self.flash && self.flash.at === n.id) li.appendChild(self.flashEl());
       var kids = el("ol"); li.appendChild(kids);
       (replies[n.id] || []).forEach(function (r) { kids.appendChild(item(r)); });
@@ -445,9 +463,12 @@
       var note = (r.logs || []).filter(function (l) { return l.address.toLowerCase() === CONFIG.address.toLowerCase() && l.topics[0] === TOPIC; })[0];
       var block = parseInt(r.blockNumber, 16);
       return self.load(true).then(function () {
+        var failed = r.status !== "0x1" ? "The transaction failed in block " + block + ". Nothing was posted."
+          : !note ? "The transaction was included in block " + block + " but posted no note." : "";
+        // A failed receipt from an older action never shows beside a newer action's outcome.
+        if (failed && mine !== self.seq) return;
         self.say("");
-        if (r.status !== "0x1") self.show(at, "The transaction failed in block " + block + ". Nothing was posted.", r.transactionHash, true);
-        else if (!note) self.show(at, "The transaction was included in block " + block + " but posted no note.", r.transactionHash, true);
+        if (failed) self.show(at, failed, r.transactionHash, true);
         else {
           if (onPosted) onPosted();
           self.show(at, "Posted", r.transactionHash, false);

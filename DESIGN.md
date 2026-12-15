@@ -60,6 +60,7 @@ The taste probe's contrast check passed at 320, 390 and 1440 px.
   - The line reads "About 24 cents right now", "Less than a cent right now" or "About $1.20 right now".
   - If the feed cannot be read: "About 52,000 gas at 1.23 gwei right now".
   - Under each note, the line reads "Like: …" or, on your own notes, "Like or hide: …".
+  - Like and Hide stay disabled until their quote is ready (`CostQuote.ready`: gas and gas price both read). Meanwhile the line reads "Like: estimating gas…". If a read fails, it reads "…gas estimate unavailable, retrying…" and retries every 15s. A missing ETH/USD rate does not hold anything, because the gas-and-gwei line is a ready quote.
 - **Time (`When`)**
   - "just now", "5m ago", "2h ago" or "3d ago", then a date, from the block's own timestamp. It re-renders every 30s.
   - It is a `<time>` element with a `title` of "Block N".
@@ -69,7 +70,7 @@ The taste probe's contrast check passed at 320, 390 and 1440 px.
 - **Status line (`TxStatus`)**
   - Progress shows as "Checking the transaction…", then "Confirm in your wallet.", then "Waiting for the transaction to be included…".
   - The outcome is one short line next to what changed: "Posted · View transaction" for a note, reply, like or hide alike. It never shows ids or nonces.
-  - An error clears when any other action starts, including opening a Reply box. A late error from an older wallet request is dropped if a newer action has started since.
+  - An error clears when any other action starts, including opening a Reply box. A late error from an older wallet request, including a failed or note-less receipt, is dropped if a newer action has started since. The older action goes back to idle.
   - Where it appears:
     - a new note: under the post box
     - a reply or a like: under that note
@@ -115,7 +116,7 @@ The taste probe's contrast check passed at 320, 390 and 1440 px.
 
 - The embed's own styles are unchanged, still overridable through `--sn-*`.
 - Times read "2h ago" with "Block N" as the tooltip.
-- `.sn-cost` estimates appear beside "Post note"/"Post reply" and under each note. They are re-priced in place every 15s once the cached gas price (30s) or ETH/USD answer (60s) has expired, and when the tab regains focus, so drafts and focus stay. Editing a draft shows "Estimating gas…" and holds Post until the new estimate arrives.
+- `.sn-cost` estimates appear beside "Post note"/"Post reply" and under each note. They are re-priced in place every 15s once the cached gas price (30s) or ETH/USD answer (60s) has expired, and when the tab regains focus, so drafts and focus stay. Editing a draft shows "Estimating gas…" and holds Post until the new estimate arrives. Like and Hide start disabled beside "Like: estimating gas…" and are enabled when their quote arrives.
 - Block times are written into the existing time elements when they arrive, so an open reply box and its draft survive.
 - Result lines (`.sn-status`) carry the same wording and the same placement rules as the site. They are cleared in place on the next action, so an open reply box keeps its text.
 - The placeholder is "Write a note".

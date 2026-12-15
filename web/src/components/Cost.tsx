@@ -2,9 +2,10 @@ import { useCost, type CostQuote } from "../lib/chain-data";
 
 type Args = Parameters<typeof useCost>[0];
 
-/** The text of a quote: the estimate, "Estimating gas…" while a new one is pending, or nothing. */
+/** The text of a quote: the estimate, "Estimating gas…" while a new one is pending, a retry note, or nothing. */
 export function quoteText(q: CostQuote, prefix?: string): string {
   if (q.pending) return prefix ? `${prefix} estimating gas…` : "Estimating gas…";
+  if (q.unavailable) return prefix ? `${prefix} gas estimate unavailable, retrying…` : "Gas estimate unavailable, retrying…";
   if (!q.line) return "";
   return prefix ? `${prefix} ${q.line[0].toLowerCase()}${q.line.slice(1)}` : q.line;
 }

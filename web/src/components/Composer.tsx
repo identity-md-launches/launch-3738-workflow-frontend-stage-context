@@ -23,19 +23,19 @@ export function Composer({ target, parent, onDone, autoFocus, report }: {
   const empty = text.trim() === "";
   const postTarget = parent ? parent.target : target;
   const postParent = parent ? parent.id : ZERO32;
-  // The quote must match this draft before the wallet opens: hold Post while a new estimate is pending.
+  // The quote must match this draft before the wallet opens: hold Post until its estimate is shown.
   const quote = useCost(tooLong ? null : { text: text || "Write a note", target: postTarget, parent: postParent, kind: 0 });
   return (
     <form className="composer" onSubmit={async (e) => {
       e.preventDefault();
-      if (empty || tooLong || quote.pending) return;
+      if (empty || tooLong || !quote.ready) return;
       if (await tx.send("post", [text, postTarget, postParent, 0])) { setText(""); onDone?.(); }
     }}>
       <label htmlFor={id}>{parent ? <>Reply to <Name address={parent.author} /></> : "Your note about this contract"}</label>
       <textarea id={id} value={text} autoFocus={autoFocus} rows={parent ? 2 : 3} onChange={(e) => setText(e.target.value)}
         aria-invalid={tooLong} aria-describedby={`${id}-count ${id}-cost ${id}-help`} placeholder="Write a note" />
       <div className="composer-row">
-        <button className="cta" type="submit" disabled={!tx.ready || tx.busy || empty || tooLong || quote.pending}>
+        <button className="cta" type="submit" disabled={!tx.ready || tx.busy || empty || tooLong || !quote.ready}>
           {tx.busy ? "Posting…" : parent ? "Post reply" : "Post note"}
         </button>
         <CostLine id={`${id}-cost`} quote={quote} />

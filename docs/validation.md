@@ -2,6 +2,45 @@
 
 Scope: this covers the static export in `dist/`, its source in `web/`, and the standalone `dist/sidenotes.js`. The contract is Sidenotes at `0x6225e2eacdf209fa4c28c14e645135176b805898` on Ethereum mainnet (chain 1). The handoff's source commit is `ed0e912ab26ecf1e1ef9d6695e7958cbc0734e2e`. This assignment does not publish the site or redeploy anything.
 
+## Pass 5: revision after review
+
+Both findings were reproduced before anything changed. The six new steps in `web/tests/e2e.mjs` (section "2b") ran against the previous export with `ONLY='^(site|sidenotes\.js): (Like and Hide|a late failed)'`: **1/6 passed**. The one that passed is the ETH/USD-failure control step, which checks the gas-and-gwei fallback for Like and Hide. On the previous export the failures were:
+
+- "Like enabled before its estimate" on the site at 390 and 1280.
+- The embed showed no "Like: estimating gas…" line while estimates were held.
+- "late failed receipt shown beside a newer success" (1 !== 0) on the site and in the embed.
+
+| Finding | Reproduced on the previous export | Fix |
+| --- | --- | --- |
+| Like and Hide could open the wallet before their gas estimate appeared | Yes. With `eth_estimateGas` held, the site showed "Like: estimating gas…" with Like and Hide enabled; the embed's cost span was empty and its buttons were enabled | Site: `NoteView` reads the quote itself (`useCost`) and disables Like and Hide until `quote.ready` is true, meaning gas and gas price are both read. The click handlers check the same flag. The composer now waits on `ready` instead of `!pending`. Embed: Like and Hide start disabled beside "Like: estimating gas…" and are enabled only when a quote line arrives. Both sides keep the gas-and-gwei quote usable when only the ETH/USD feed fails. If gas or gas price can't be read, the line says "gas estimate unavailable, retrying…"; the site retries every 15s and the embed after 15s |
+| A late failed receipt appeared beside a newer successful receipt | Yes. A held `FAIL_ONCHAIN` post released after a newer Like showed "The transaction failed in block …" next to the Like's "Posted · View transaction", on the site and in the embed | `useNoteTx.ts`: the status-0 and no-`Note` branches check `latestAction() === mine` before they publish a failure. An older action is set back to idle, so its "Posting…" is released and the newer receipt stays. Embed: the same check against `seq` before `show()` |
+
+New steps (mock RPC holds only `eth_estimateGas` via `chain.holdEstimate`; history and other reads answer):
+
+1. Site at 390 and at 1280. Connect, then check that "Older linked note" shows "Like: estimating gas…" and the own note shows "Like or hide: estimating gas…", with both buttons disabled. Force-click Like and Hide (confirm accepted): the wallet receives **0** `eth_sendTransaction`. Release, then check that "Like: about 47 cents right now" appears, both buttons are enabled, and one Like sends once and shows "Posted · View transaction".
+2. Site at 390 with the ETH/USD feed reverting: "Like or hide: about 196,608 gas at 1 gwei right now" appears and Hide is enabled.
+3. Site at 390. Post "FAIL_ONCHAIN" with the wallet's send held, Like "Older linked note" and wait for its receipt, then release the post (status `0x0` receipt). Two sends happen, "Post note" is no longer "Posting…", no "The transaction failed in block" text appears, and the Like's "Posted · View transaction" stays.
+4. Embed at 390: the same hold as step 1 for its Like and Hide. Zero sends before the estimate, then a quote and enabled buttons, then one send.
+5. Embed at 390: the same race as step 3, waiting 4.5s for the 3s receipt poll. No failure text, the Like's receipt stays, and Post note is enabled.
+
+| Command | Outcome |
+| --- | --- |
+| `npm run build` | Passed: abi ok, embed ok, `tsc --noEmit` clean, 12 assets, 1419 KiB |
+| `npm run typecheck` | Passed |
+| `npm test` | 12/12 passed |
+| `npm run verify` | Passed: 12 assets, 1.39 MiB |
+| `node tests/e2e.mjs` (full run on the new export) | **60/60 passed. Blocked outside hosts: none** |
+| `taste.mjs --out test/scratch/taste` (Playwright from `IMD_PLAYWRIGHT`) | 15/16, unchanged from pass 4. `copy-budget`: 72 prose words on the first screen at 390 (bar 60) and 72 at 1440 (bar 90), from the two required description lines. The 390 screenshot, viewed, shows the h1, both lines, the count, the post box, "Post note" with "About 1 cent right now" and "Connect wallet" |
+
+Better Interface review of the changed parts:
+
+- **UI.** A held action shows why it is held, through the visible "Like: estimating gas…" or "…gas estimate unavailable, retrying…" next to it. It is not a silent disabled state.
+- **Writing.** The new text follows the existing lowercase-after-prefix pattern.
+- **Accessibility.** The buttons use the native `disabled` attribute, so assistive technology reports them as unavailable.
+- **Layout, typography and colors.** No changes.
+
+Not performed: a real wallet, WebKit, and rendered contrast beyond the probe's passing `contrast` check.
+
 ## Pass 4: revision after review
 
 Each reported finding was reproduced with a browser test before it was fixed. Every new test fails on the previous export and passes on this one.

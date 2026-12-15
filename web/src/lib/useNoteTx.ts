@@ -62,16 +62,13 @@ export function useNoteTx(report?: (s: TxState) => void) {
       const hash = await writeContractAsync({ address: contract, abi, functionName, args, chainId: chain.id });
       setState({ phase: "pending", message: "Waiting for the transaction to be included…", hash });
       const receipt = await client.waitForTransactionReceipt({ hash });
-      if (receipt.status !== "success") {
-        setState({ phase: "failed", message: `The transaction failed in block ${receipt.blockNumber}. Nothing was posted.`, hash });
-        return false;
-      }
+      // A failed receipt from an older action must not sit beside a newer action's outcome: if
+      // another action started since this one, release this one's pending state and show nothing.
+      const fail = (message: string) => { setState(latestAction() === mine ? { phase: "failed", message, hash } : { phase: "idle" }); return false; };
+      if (receipt.status !== "success") return fail(`The transaction failed in block ${receipt.blockNumber}. Nothing was posted.`);
       const notes = parseEventLogs({ abi, logs: receipt.logs, eventName: "Note" })
         .filter((l) => l.address.toLowerCase() === contract.toLowerCase()) as unknown as { args: { kind: number } }[];
-      if (!notes.length) {
-        setState({ phase: "failed", message: `The transaction was included in block ${receipt.blockNumber} but emitted no note.`, hash });
-        return false;
-      }
+      if (!notes.length) return fail(`The transaction was included in block ${receipt.blockNumber} but emitted no note.`);
       const kind = Number(notes[0].args.kind);
       setState({ phase: "done", message: "Posted", hash, kind });
       await qc.invalidateQueries({ predicate: (q) => !["blockTime", "ethUsd", "gasPrice"].includes(String(q.queryKey[0])) });
