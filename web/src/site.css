@@ -74,6 +74,7 @@ h1 { font: 600 var(--t-h1)/1.1 var(--sans); letter-spacing: -0.02em; max-width: 
 .btn.ghost { color: var(--ink); background: transparent; margin-top: 16px; }
 .btn.ghost:hover { background: var(--ink); color: var(--paper); }
 .btn:disabled { opacity: .55; cursor: default; }
+.btn[hidden] { display: none; }
 .label { font: 400 var(--t-small)/1.5 var(--mono); color: var(--mute); margin-bottom: 8px; }
 .top-live { min-width: 0; }
 .sn-wait { padding: 16px; border: 1px solid var(--ink); font: 400 var(--t-small)/1.5 var(--mono); color: var(--mute); }
@@ -167,7 +168,10 @@ th { font-weight: 600; border-bottom-color: var(--ink); }
 .feed:empty { display: none; }
 .feed li { padding: 16px; border-bottom: 1px solid var(--line); }
 .feed li:last-child { border-bottom: 0; }
-.feed-who { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+.feed-who { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+/* an unbroken target or name wraps inside the row; the kind chip stays whole */
+.feed-who .name, .feed-who .target { min-width: 0; overflow-wrap: anywhere; }
+.feed-who .kind { flex: none; }
 .feed-who .name { font: 600 var(--t-name)/1.4 var(--mono); }
 .feed-who time { font: 400 var(--t-small)/1.5 var(--mono); color: var(--mute); margin-left: auto; }
 .feed-text { margin-top: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }

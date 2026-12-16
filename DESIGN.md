@@ -58,6 +58,11 @@ its own defaults to light. Identity-mark cells are always `#0b0b0b` on the accen
   The reply box is the same box, smaller, with the button "reply".
 - **Labels:** the textarea labels carry `.sn-label.sn-vh`. The default stylesheet hides `.sn-vh`
   visually. With `data-style="none"` nothing is inline, so the host styles the label.
+- **Preview (`data-limit`, 2 on the home page):** the `limit` newest visible notes by block and log
+  index, replies included. A picked reply sits under its parent when the parent is picked too;
+  otherwise it is a row of its own. "all N notes ↓" shows whenever more visible notes exist.
+  Opening it restores the full reply hierarchy and moves focus to the first note the preview
+  did not show.
 - **Paging:** "all N notes ↓" (with `data-limit`) opens the loaded notes in place and keeps reading
   until the history is complete. Meanwhile a disabled button reads "reading… X of N notes". If a
   read fails, "retry older notes ↓" stays enabled with the error beside it, and the cursor is kept.
@@ -89,7 +94,9 @@ its own defaults to light. Identity-mark cells are always `#0b0b0b` on the accen
   "newest notes ↗".
 - **Docs page:** a table of contents, tables (scroll inside `.scroll` at narrow widths), a
   definition list, steps, and the newest-notes feed ("{who} on {thing}" with a kind label, then
-  the text).
+  the text). The name and target spans in `.feed-who` have `min-width: 0` and
+  `overflow-wrap: anywhere`, so an unbroken target wraps inside the row while the kind chip
+  (`flex: none`) stays whole. "show older notes ↓" (`.btn[hidden]`) disappears at the end of history.
 
 ## Responsive behaviour
 

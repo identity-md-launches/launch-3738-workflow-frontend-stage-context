@@ -271,7 +271,8 @@
     costAsk = pub("eth_call", [{ to: CONFIG.address, data: SEL_LAST }, "latest"]).then(function (r) {
       var last = parseInt(r, 16);
       if (!last) return;
-      return step(last);
+      // A failed older block ends the walk but keeps the notes already found: their receipts still count.
+      return step(last).then(null, function () {});
     })
       .then(function () {
         return Promise.all([usdPrice(), Promise.all(txs.map(function (h) { return receipt(h).then(null, function () { return null; }); }))]);
@@ -524,15 +525,19 @@
     if (p) this.fill(p, text, hash, error); else this.render();
   };
 
-  // Block times for "2h ago", read once per block and written in place.
+  // Block times for "2h ago", read once per block and written in place. Each block is asked once (a failed
+  // read is not retried, so this cannot loop); blocks added while a batch is in flight get the next batch.
   Thread.prototype.loadTimes = function () {
     var self = this, need = [];
-    this.notes.forEach(function (n) { if (!self.times[n.block] && need.indexOf(n.block) < 0) need.push(n.block); });
-    if (!need.length || this.timing) return;
+    this.timeAsked = this.timeAsked || {};
+    if (this.timing) return;
+    this.notes.forEach(function (n) { if (!self.times[n.block] && !self.timeAsked[n.block] && need.indexOf(n.block) < 0) need.push(n.block); });
+    if (!need.length) return;
     this.timing = true;
+    need.forEach(function (b) { self.timeAsked[b] = 1; });
     Promise.all(need.map(function (b) {
       return self.call("eth_getBlockByNumber", ["0x" + b.toString(16), false]).then(function (blk) { if (blk) self.times[b] = parseInt(blk.timestamp, 16); }, function () {});
-    })).then(function () { self.timing = false; self.fillTimes(); });
+    })).then(function () { self.timing = false; self.fillTimes(); self.loadTimes(); });
   };
   Thread.prototype.fillTimes = function () {
     var spans = this.list.querySelectorAll("[data-sn-block]");
@@ -623,24 +628,42 @@
         self.fill(fp, self.flash.text, self.flash.hash, self.flash.error); li.appendChild(fp);
       }
       if (self.open === n.id) li.appendChild(self.compose(n));
-      if (kids.length) {
+      var under = nest[n.id] || [];
+      if (under.length) {
         var ol = el("ol", depth >= 4 ? "sn-replies sn-flat" : "sn-replies");
-        kids.forEach(function (r) { ol.appendChild(item(r, depth + 1)); });
+        under.forEach(function (r) { ol.appendChild(item(r, depth + 1)); });
         li.appendChild(ol);
       }
       return li;
     }
     this.list.textContent = "";
-    var shown = this.limit && !this.expanded ? top.slice(0, this.limit) : top;
+    // Collapsed (data-limit): the `limit` newest visible notes by block and log index, replies included.
+    // A picked reply sits under its parent when the parent is picked too, else it is a row of its own.
+    var nest = replies, shown = top, preview = this.limit && !this.expanded, picked = [];
+    if (preview) {
+      var pick = {}; nest = {}; shown = [];
+      picked = this.notes.filter(function (n) { return n.kind === 0 && !hidden[n.id]; })
+        .sort(function (a, b) { return b.block - a.block || b.logIndex - a.logIndex; }).slice(0, this.limit);
+      picked.forEach(function (n) { pick[n.id] = 1; });
+      picked.slice().reverse().forEach(function (n) {
+        if (n.parent !== ZERO && pick[n.parent]) (nest[n.parent] = nest[n.parent] || []).push(n); else shown.push(n);
+      });
+      shown.reverse();
+    }
     shown.forEach(function (n) { self.list.appendChild(item(n, 0)); });
     if (this.loaded && !top.length) this.list.appendChild(el("li", "sn-empty sn-small", this.next ? "no visible notes in this batch." : "no notes yet. the first one starts the thread."));
     this.paging.textContent = "";
     var more = null, older = this.loaded && this.next && count > visible;
-    if (this.limit && !this.expanded && (shown.length < top.length || older)) {
+    if (preview && (picked.length < visible || older)) {
       more = el("button", null, "all " + group(count) + " notes ↓");
       more.onclick = function () {
         self.expanded = true; self.render();
-        var f = self.list.children[self.limit]; if (f) { var b = f.querySelector("button"); if (b) b.focus(); }
+        // Focus moves to the first note the preview did not show.
+        var keys = self.list.querySelectorAll("[data-sn-key$=':reply']");
+        for (var i = 0; i < keys.length; i++) {
+          var nid = keys[i].getAttribute("data-sn-key").split(":")[0];
+          if (!picked.some(function (n) { return n.id === nid; })) { keys[i].focus(); break; }
+        }
         self.loadAll();
       };
     } else if (this.loaded && this.next && this.pageError) {

@@ -103,6 +103,28 @@ Each finding was reproduced against the previously accepted export before it was
 - **Dark error colour:** `#ff7f72` on dark paper for errors and the over-limit counter. Light
   mode keeps `#b3261e`.
 
+## Second revision: review findings
+
+Each finding was reproduced in Chromium against the previously accepted export, using a scratch
+Playwright harness with a scripted RPC. Each was then fixed and checked again.
+
+- **Docs feed overflow at 390 px:** a 40-character unbroken target made the page 553 px wide. The
+  target span now has a class (`target`). The name and target in `.feed-who` get `min-width: 0`
+  and `overflow-wrap: anywhere`, and the kind chip is `flex: none` (`web/src/site.css`). The page
+  is now 390 px wide.
+- **Collapsed preview:** with notes in blocks 100 and 101 and a reply to the first in block 102, the
+  preview showed all three and no disclosure. It now shows the two newest visible notes by block and
+  log index ("note 3" as its own row, since its parent is not in the preview, then "note 2"),
+  followed by "all 3 notes ↓". Opening it nests "note 3" under "note 1" again.
+- **Cost line after an older read failure:** a failed global read of an older block used to discard
+  the transactions already found. The walk now keeps them, still reads their receipts and the ETH/USD
+  feed, and shows "recent notes cost 18 to 72 cents · public forever" for the reported fixture.
+- **Blank note times:** blocks added while a timestamp read was in flight were never requested.
+  Each block is now asked once (tracked in `timeAsked`, so a failed read does not loop). When a
+  batch settles, the next batch is scheduled for blocks still missing. All visible times fill in.
+- **Docs "show older notes ↓" at the end of history:** `.btn`'s `display` overrode `[hidden]`.
+  `.btn[hidden] { display: none; }` hides it.
+
 ## Contract check
 
 The phrase "no owner, cannot be changed" stays. I read `src/Sidenotes.sol` (the deployed source at
@@ -138,6 +160,8 @@ commit `ed0e912a…`). It has no owner, admin, role, proxy or upgrade path, no `
   previously accepted export passes 2/16 checks and this export passes 16/16.
 - **Browser checks:** `node tests/e2e.mjs` 106/106 (fixture RPC; 1280 and 390, light and dark,
   with and without a wallet).
+- **Second revision:** the five reported fixtures fail on the previously accepted export and pass on
+  this one (5/5). `tests/e2e.mjs` is still 106/106.
 - **Taste probe:** 14/16. The two failures, the bar wordmark read as an eyebrow and the repeated
   "add it to a page" and snippet, are both required by the brief.
 

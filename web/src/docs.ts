@@ -51,7 +51,7 @@ function draw(s: SidenotesApi) {
     name.title = n.author;
     s.name(n.author).then((v) => { if (v) name.textContent = v; });
     const thing = thingOf(n.target, n.author, s.config.address);
-    who.append(name, document.createTextNode(" on "), el("span", undefined, thing.label), document.createTextNode(" "));
+    who.append(name, document.createTextNode(" on "), el("span", "target", thing.label), document.createTextNode(" "));
     who.appendChild(el("span", "kind", thing.kind));
     const t = el("time", undefined, "…");
     t.title = `block ${n.block}`;

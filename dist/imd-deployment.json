@@ -22,8 +22,8 @@
       "sha256": "eac3ff9ba0222c1490bcd6e4f1ee5e5f9a05f458e1fd9bdfd3c74644ecd87661"
     },
     {
-      "path": "assets/docs-BPZBr9by.js",
-      "sha256": "cd00e7c785a8587c276427e4a8940284c7dcd2063c6db1472ddcb1ef50f6f0df"
+      "path": "assets/docs-D7iuTdP4.js",
+      "sha256": "d0afffd891194cca4c0e8ac503207e0a4c23e953768ad4ccf152a393627b85d0"
     },
     {
       "path": "assets/ibm-plex-mono-latin-400-normal-B6RhGwqP.woff2",
@@ -42,20 +42,20 @@
       "sha256": "f9a06e79cd3a2a20951c0f0e28f66dd0e6d3fda73911d640a2125c8fcb78f21a"
     },
     {
-      "path": "assets/main-87AOUAXB.js",
-      "sha256": "fd3417491f1349c87fbca93c13e26d0f7c6fc0049d27b96f94ad9c76ee551cda"
+      "path": "assets/main-niL_eXot.js",
+      "sha256": "b62c67182ff219e9ad2f57587701eb034077563e12dc837f0ee4478f8e6d499f"
     },
     {
-      "path": "assets/ready-BoxPyKRP.js",
+      "path": "assets/ready-Cof4OR7y.css",
+      "sha256": "1fe117ae7b247bbbef8935aa54ee99a315ab068ef2828382bc2209371edf54e5"
+    },
+    {
+      "path": "assets/ready-DaU3egcM.js",
       "sha256": "af4aa62f3c5ac6d9592439ca822fc807ac2fa085996074a1ea20b380ab9c1def"
     },
     {
-      "path": "assets/ready-C7LLduKI.css",
-      "sha256": "c2f654fdf061c7b94fc31c3f20f5fc0cc52e4ac9e3900a57ceb68def661a02f4"
-    },
-    {
       "path": "docs/index.html",
-      "sha256": "7b94094d77dd74b4c5fe7610981a6bfdd5eb4c8d4f670d5f858dee768bbfdaa1"
+      "sha256": "f13ed1fcb1a4deb19d4aa1b132f97ada24085f4af56a6871d56ad55566bd5f35"
     },
     {
       "path": "favicon.svg",
@@ -67,7 +67,7 @@
     },
     {
       "path": "index.html",
-      "sha256": "b9920dee1fcdff72dfa0f6b94dd9df7b6f06038b62100c6d46d6c0262df4bcb2"
+      "sha256": "3508b44fce440a1b397ca3cf2388679ff1ccdd82e84ac0bad709b89b879727d4"
     },
     {
       "path": "og.png",
@@ -75,7 +75,7 @@
     },
     {
       "path": "sidenotes.js",
-      "sha256": "dd84c5db9f74b89865f2cf752ef341f137755c2fadd3a8bae6dd73fba96c4c00"
+      "sha256": "fa596cabc9b16c8befc538f6f7fd32c1951a4c1d12d2f07f85182bd9e45aeea1"
     }
   ],
   "network": {

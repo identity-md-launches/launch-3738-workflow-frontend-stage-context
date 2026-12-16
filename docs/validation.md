@@ -122,6 +122,23 @@ Browser setup on this machine: Playwright and Chromium are installed in `/tmp/pw
 shared libraries and fonts were extracted from Debian packages into `/tmp/libs`, outside the
 repository.
 
+## Second revision: review findings (Playwright Chromium headless, scratch harness)
+
+A scratch harness served `dist/` and answered RPC calls from a scripted chain. It ran on the
+previously accepted export (`git archive HEAD dist`) and then on this one.
+
+| finding | before | after |
+|---|---|---|
+| docs feed, 40-char target, 390 px | scrollWidth 553 vs 390 | 390 vs 390, kind chips intact |
+| collapsed preview, notes in 100/101, reply in 102 | "note 2", "note 1", "note 3", no button | "note 3", "note 2", "all 3 notes ↓"; expanded: "note 3" nested under "note 1" |
+| cost, global read of block 101 fails | "posting costs gas · public forever", 0 receipts read | "recent notes cost 18 to 72 cents · public forever", 3 receipts read |
+| times, block 102 timestamp delayed 1.1 s | "2h ago", "…"; asked 102 only | "2h ago", "2h ago"; asked 102, then 101 and 100 |
+| docs end of history | `#feed-more` hidden but `display: inline-flex`, 44 px tall | `display: none`, 0 px |
+
+After the change: `npm run build` (including `tsc --noEmit`) passes. `npm test` passes 6/6,
+`npm run verify` passes, and `node tests/e2e.mjs` passes 106/106. The taste probe is still 14/16,
+with the same two failures the brief requires (eyebrows, repetition). WebKit was not run.
+
 ## Taste probe
 
 `node .imd/reads/skills/design-critic/scripts/taste.mjs --out test/scratch/taste`, run on the
