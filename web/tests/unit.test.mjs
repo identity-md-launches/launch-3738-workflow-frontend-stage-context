@@ -75,5 +75,7 @@ test("docs feed labels: who on what", () => {
   assert.deepEqual(thingOf("https://name.imd.site", A, C), { label: "name.imd.site", kind: "site" });
   assert.deepEqual(thingOf("https://name.imd.site/a/b", A, C), { label: "name.imd.site/a/b", kind: "url" });
   assert.equal(thingOf("imd:job:33809f90-d731", A, C).kind, "job");
+  assert.deepEqual(thingOf("imd:launch:3738", A, C), { label: "launch 3738", kind: "launch" });
+  assert.equal(thingOf("plain words", A, C).kind, "target"); // every row gets one kind label
   assert.equal(thingOf("<b>x</b>", A, C).label, "<b>x</b>"); // shown with textContent, never as html
 });

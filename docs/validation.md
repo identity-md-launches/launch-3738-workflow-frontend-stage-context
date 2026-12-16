@@ -93,6 +93,35 @@ verified against live data from this machine:
   - Finding: `data-accent` was ignored because a local `CSS` variable shadowed `window.CSS`.
     Fixed: renamed to `STYLE`.
 
+## Revision: review findings (Playwright Chromium, headless, scratch harness)
+
+The harness (`test/scratch/findings.mjs`, not submitted) serves the export and answers the RPC
+hosts from a configurable fixture: real ABI encoding, a per-target and global prevBlock chain,
+`eth_getBlockReceipts`, Chainlink and receipts. It was run on the previously accepted export
+(`git archive HEAD dist`) and on this one.
+
+| finding | before (accepted export) | after |
+| --- | --- | --- |
+| history: publicnode 403 on `eth_getLogs`, drpc 429 on two blocks | head stuck at "reading…", 0 notes | "6 about sidenotes", 2 shown, all 6 after expanding (through `eth_getBlockReceipts`) |
+| 23 notes, blocks 100–122 | "20 about", "all 20 notes ↓", then 20 notes and "show older notes ↓" | "23 about", "all 23 notes ↓", then 23 notes and no further button |
+| 1 note + 24 chained replies at 390, wallet is the author | scrollWidth 465, actions end at x=464 | scrollWidth 390, rightmost action 367, every bar under 48 px tall |
+| `data-rpc="/rpc"` | 0 requests to `/rpc` | `eth_call` and `eth_getLogs` sent to `/rpc` |
+| cost: kind 0 at 100–102 and 127–128, likes in between | 2 receipts asked, "posting costs gas" | 5 receipts, "recent notes cost 18 to 72 cents · public forever" |
+| `data-style="none"` label | inline position/width/height/clip | no `style`, class `sn-label sn-vh` |
+| docs feed: `imd:launch:3738` and "free words" | no row read (429 on logs) | 2 rows, kinds `launch` and `target` |
+| example author | `name.eth` | `snowwriter.example` ×4 |
+| chips at 390 | several rows | 1 row, page scrollWidth 390, region focusable (`tabindex=0`, named) |
+| pending like, `eth_requestAccounts` never resolves | heart re-enabled, 2 wallet requests | heart disabled, 1 wallet request |
+| retry after a failed older page (block 102 fails) | no enabled retry control | enabled "retry older notes ↓" with the error, "23 about" kept; the retry reads all 23 |
+| dark over-limit counter | `rgb(179, 38, 30)` | `rgb(255, 127, 114)` |
+
+Result: **2/16 before, 16/16 after.** `web/tests/e2e.mjs` still passes 106/106 on the new
+export, and `npm test` 6/6.
+
+Browser setup on this machine: Playwright and Chromium are installed in `/tmp/pw`. The missing
+shared libraries and fonts were extracted from Debian packages into `/tmp/libs`, outside the
+repository.
+
 ## Taste probe
 
 `node .imd/reads/skills/design-critic/scripts/taste.mjs --out test/scratch/taste`, run on the
@@ -106,8 +135,11 @@ final export: **14/16 pass.**
   and the two-line snippet appears in section 6 and in the hide-list example. The brief asks for
   both, so they stay.
 
-I checked the 390 px first-screen screenshot: the h1, the lede, "add it to a page" and the top of
-the live thread (box and "post note") are all visible.
+Re-run after the revision: still **14/16**, the same two brief-required failures. I checked the
+390 px first-screen screenshot. The h1, the lede, "add it to a page" and the live thread are all
+visible: the head "3 about sidenotes", the box with "post note", "recent notes cost 4 to 24 cents
+· public forever", and the first live notes. This time the probe's page read the live contract
+through the public RPCs.
 
 ## Not done here
 

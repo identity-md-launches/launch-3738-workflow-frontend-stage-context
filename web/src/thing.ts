@@ -1,5 +1,5 @@
 /** A short plain-text label and kind for a note's target, from the target's shape alone. Never html, never a link. */
-export function thingOf(target: string, author: string, contract: string): { label: string; kind: string | null } {
+export function thingOf(target: string, author: string, contract: string): { label: string; kind: string } {
   const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
   const m = /^eip155:(\d+):(0x[0-9a-f]{40})(?:\/(.+))?$/.exec(target);
   if (m) {
@@ -17,5 +17,8 @@ export function thingOf(target: string, author: string, contract: string): { lab
   }
   const job = /^imd:job:(.+)$/.exec(target);
   if (job) return { label: `job ${job[1].slice(0, 8)}`, kind: "job" };
-  return { label: target.length > 40 ? target.slice(0, 40) + "…" : target, kind: null };
+  const launch = /^imd:launch:(.+)$/.exec(target);
+  if (launch) return { label: `launch ${launch[1].length > 24 ? launch[1].slice(0, 24) + "…" : launch[1]}`, kind: "launch" };
+  // Any other plain-text target: shown as text, labelled as a target.
+  return { label: target.length > 40 ? target.slice(0, 40) + "…" : target, kind: "target" };
 }

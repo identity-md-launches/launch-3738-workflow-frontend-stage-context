@@ -14,7 +14,6 @@
   var MAX_BYTES = 4000;
 
   // ---- Keccak-256 (64-bit lanes as BigInt) ----
-  // ---- Keccak-256 (64-bit lanes as BigInt) ----
   var M64 = (BigInt(1) << BigInt(64)) - BigInt(1);
   var RC = ["0000000000000001", "0000000000008082", "800000000000808a", "8000000080008000", "000000000000808b",
     "0000000080000001", "8000000080008081", "8000000000008009", "000000000000008a", "0000000000000088",
@@ -85,13 +84,14 @@
   function slot() { return new Promise(function (res) { if (active < 2) { active++; res(); } else queue.push(res); }); }
   function release() { var n = queue.shift(); if (n) n(); else active--; }
   function pause(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
-  function rpcCall(urls, method, params) {
+  // quick: try each node once, with no pause and no second round (used before a fallback method).
+  function rpcCall(urls, method, params, quick) {
     return slot().then(function () {
       var round = 0, last = null, again = false;
       function from(i) {
         while (i < urls.length && skip[urls[i] + " " + method]) i++;
         if (i >= urls.length) {
-          if (!again || round >= 6) throw last || new Error("no rpc answered");
+          if (quick || !again || round >= 6) throw last || new Error("no rpc answered");
           round++; again = false;
           return pause(1500 * round).then(function () { return from(0); });
         }
@@ -114,6 +114,40 @@
     });
   }
   function pub(method, params) { return rpcCall(CONFIG.rpcUrls, method, params); }
+
+  // ---- History reader: the Note logs of one block, newest history first. eth_getLogs for that block; when
+  // every node refuses or throttles it, the same block's receipts (eth_getBlockReceipts) filtered by
+  // contract, event and target. Receipts read this way are kept for the cost line. ----
+  var receiptsByTx = {};
+  function sameHex(a, b) { return String(a || "").toLowerCase() === String(b || "").toLowerCase(); }
+  function blockNotes(urls, block, targetHash) {
+    var h = "0x" + block.toString(16);
+    var topics = targetHash ? [TOPIC, null, null, targetHash] : [TOPIC];
+    function fromLogs(quick) {
+      return rpcCall(urls, "eth_getLogs", [{ address: CONFIG.address, fromBlock: h, toBlock: h, topics: topics }], quick);
+    }
+    return fromLogs(true).then(null, function (first) {
+      return rpcCall(urls, "eth_getBlockReceipts", [h]).then(function (rs) {
+        if (!Array.isArray(rs)) throw first;
+        var out = [];
+        rs.forEach(function (r) {
+          if (!r) return;
+          (r.logs || []).forEach(function (l) {
+            if (!sameHex(l.address, CONFIG.address) || !l.topics || !sameHex(l.topics[0], TOPIC)) return;
+            if (targetHash && !sameHex(l.topics[3], targetHash)) return;
+            receiptsByTx[String(r.transactionHash).toLowerCase()] = r;
+            out.push({ data: l.data, topics: l.topics, blockNumber: l.blockNumber || r.blockNumber || h,
+              logIndex: l.logIndex, transactionHash: l.transactionHash || r.transactionHash });
+          });
+        });
+        return out;
+      }).then(null, function () { return fromLogs(false); });
+    }).then(function (logs) { return (logs || []).map(decodeNote); });
+  }
+  function receipt(hash) {
+    var r = receiptsByTx[String(hash).toLowerCase()];
+    return r ? Promise.resolve(r) : pub("eth_getTransactionReceipt", [hash]);
+  }
 
   // ---- Wallet: window.ethereum, or the first wallet announced by EIP-6963. Never asked before an action. ----
   var announced = [], threads = [];
@@ -222,13 +256,12 @@
   // Resolves to { cents: [..] } for up to 10 of the newest kind-0 notes, or null when it cannot tell.
   function recentCosts() {
     if (costAsk) return costAsk;
-    var txs = [], blocks = 0;
+    var txs = [];
+    // Pages back along prevGlobalBlock until it has 10 kind-0 notes or reaches the start of the history.
     function step(block) {
-      if (!block || txs.length >= 10 || blocks >= 25) return;
-      blocks++;
-      var h = "0x" + block.toString(16);
-      return pub("eth_getLogs", [{ address: CONFIG.address, fromBlock: h, toBlock: h, topics: [TOPIC] }]).then(function (logs) {
-        var ns = logs.map(decodeNote).sort(function (a, b) { return b.logIndex - a.logIndex; });
+      if (!block || txs.length >= 10) return;
+      return blockNotes(CONFIG.rpcUrls, block, null).then(function (ns) {
+        ns.sort(function (a, b) { return b.logIndex - a.logIndex; });
         if (!ns.length) return;
         ns.forEach(function (n) { if (n.kind === 0 && txs.length < 10 && txs.indexOf(n.tx) < 0) txs.push(n.tx); });
         var prev = ns[ns.length - 1].prevGlobalBlock;
@@ -241,7 +274,7 @@
       return step(last);
     })
       .then(function () {
-        return Promise.all([usdPrice(), Promise.all(txs.map(function (h) { return pub("eth_getTransactionReceipt", [h]).then(null, function () { return null; }); }))]);
+        return Promise.all([usdPrice(), Promise.all(txs.map(function (h) { return receipt(h).then(null, function () { return null; }); }))]);
       }).then(function (r) {
         var usd = r[0], wei = r[1].filter(function (x) { return x && x.gasUsed && x.effectiveGasPrice; })
           .map(function (x) { return BigInt(x.gasUsed) * BigInt(x.effectiveGasPrice); });
@@ -263,12 +296,12 @@
 
   // ---- Styles: only for threads without data-style="none"; every colour can be set with --sn-* ----
   var STYLE = [
-    ".sn-s{--_p:var(--sn-paper,#fff);--_i:var(--sn-ink,#0B0B0B);--_m:var(--sn-mute,#636363);--_l:var(--sn-line,#DDDDD9);--_a:var(--sn-accent,#BFE3FF);",
+    ".sn-s{--_p:var(--sn-paper,#fff);--_i:var(--sn-ink,#0B0B0B);--_e:#B3261E;--_m:var(--sn-mute,#636363);--_l:var(--sn-line,#DDDDD9);--_a:var(--sn-accent,#BFE3FF);",
     "--_b:var(--sn-border,var(--_i));--_r:var(--sn-radius,0);--_sans:Inter,system-ui,sans-serif;--_mono:\"IBM Plex Mono\",ui-monospace,monospace;",
     "display:block;box-sizing:border-box;max-width:100%;background:var(--_p);color:var(--_i);border:1px solid var(--_b);border-radius:var(--_r);",
     "font:400 16px/1.5 var(--_sans);text-align:left;overflow-wrap:anywhere;color-scheme:light}",
-    ".sn-s[data-theme=dark]{--_p:var(--sn-paper,#0B0B0B);--_i:var(--sn-ink,#F4F4F2);--_m:var(--sn-mute,#A3A39E);--_l:var(--sn-line,#33332F);color-scheme:dark}",
-    "@media (prefers-color-scheme:dark){.sn-s[data-theme=auto]{--_p:var(--sn-paper,#0B0B0B);--_i:var(--sn-ink,#F4F4F2);--_m:var(--sn-mute,#A3A39E);--_l:var(--sn-line,#33332F);color-scheme:dark}}",
+    ".sn-s[data-theme=dark]{--_p:var(--sn-paper,#0B0B0B);--_i:var(--sn-ink,#F4F4F2);--_m:var(--sn-mute,#A3A39E);--_l:var(--sn-line,#33332F);--_e:#FF7F72;color-scheme:dark}",
+    "@media (prefers-color-scheme:dark){.sn-s[data-theme=auto]{--_p:var(--sn-paper,#0B0B0B);--_i:var(--sn-ink,#F4F4F2);--_m:var(--sn-mute,#A3A39E);--_l:var(--sn-line,#33332F);--_e:#FF7F72;color-scheme:dark}}",
     ".sn-s.sn-fi{font-family:inherit}.sn-s *{box-sizing:border-box}",
     ".sn-s ol{list-style:none;margin:0;padding:0}.sn-s p{margin:0}",
     ".sn-s a{color:inherit;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}",
@@ -284,11 +317,12 @@
     "color:var(--_i);background:var(--_p);border:1px solid var(--_b);border-radius:var(--_r)}",
     ".sn-s textarea::placeholder{color:var(--_m);opacity:1}",
     ".sn-s .sn-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:8px}",
-    ".sn-s .sn-over{color:#B3261E}",
+    ".sn-s .sn-over{color:var(--_e)}",
+    ".sn-s .sn-vh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}",
     ".sn-s .sn-go{min-height:44px;padding:0 20px;font-weight:600;font-size:15px;color:var(--_p);background:var(--_i);border:1px solid var(--_i);border-radius:var(--_r);white-space:nowrap}",
     ".sn-s .sn-go:hover:not(:disabled){background:var(--_p);color:var(--_i)}",
     ".sn-s .sn-cost{margin-top:12px}",
-    ".sn-s .sn-status:empty{display:none}.sn-s .sn-status{margin-top:8px;color:var(--_i)}.sn-s .sn-err{color:#B3261E}",
+    ".sn-s .sn-status:empty{display:none}.sn-s .sn-status{margin-top:8px;color:var(--_i)}.sn-s .sn-err{color:var(--_e)}",
     ".sn-s .sn-note{padding:16px;border-bottom:1px solid var(--_l)}",
     ".sn-s .sn-who{display:flex;align-items:center;gap:8px;min-width:0}",
     ".sn-s .sn-mark{flex:none;display:block;width:20px;height:20px;outline:1px solid var(--_b);outline-offset:-1px;border-radius:var(--_r)}",
@@ -306,11 +340,14 @@
     ".sn-s .sn-replies{margin:16px 0 0 8px;padding-left:16px;border-left:2px solid var(--_l)}",
     ".sn-s .sn-replies .sn-note{padding:12px 0 12px;border:0}",
     ".sn-s .sn-replies .sn-replies{margin-left:0;padding-left:12px}",
+    // Four levels of inset at most: deeper replies stay nested in the list, inside the fourth level's rule.
+    ".sn-s .sn-replies.sn-flat{margin-left:0;padding-left:0;border-left:0}",
     ".sn-s .sn-reply{margin-top:12px;padding:0;border:0}",
     ".sn-s .sn-reply textarea{min-height:64px}.sn-s .sn-reply .sn-go{min-height:40px;padding:0 16px}",
     ".sn-s .sn-more:empty{display:none}",
     ".sn-s .sn-more button{display:block;width:100%;min-height:44px;padding:0 16px;text-align:left;font:400 12px/1 var(--_mono);border-bottom:1px solid var(--_l)}",
-    ".sn-s .sn-more button:hover{text-decoration:underline;text-underline-offset:3px}",
+    ".sn-s .sn-more button:hover:not(:disabled){text-decoration:underline;text-underline-offset:3px}",
+    ".sn-s .sn-more p{padding:8px 16px 0}",
     ".sn-s .sn-empty{padding:16px;border-bottom:1px solid var(--_l)}",
     ".sn-s .sn-ft{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 16px;min-height:44px;border-top:1px solid var(--_b);margin-top:-1px}",
     ".sn-s .sn-ft a{display:inline-flex;align-items:center;min-height:44px;text-decoration:none}.sn-s .sn-ft a:hover{text-decoration:underline}",
@@ -323,19 +360,35 @@
     (document.head || document.documentElement).appendChild(st);
   }
 
+  // data-rpc: an absolute https URL, or a path or URL resolved against the page that stays on the page's
+  // own origin (http or https). Absent or anything else: the configured public RPCs.
+  function rpcOf(v) {
+    if (!v || !String(v).trim()) return CONFIG.rpcUrls;
+    try {
+      var u = new URL(String(v).trim(), document.baseURI);
+      if (u.protocol === "https:" || (u.protocol === "http:" && u.origin === location.origin)) return [u.href];
+    } catch (e) { /* invalid */ }
+    return CONFIG.rpcUrls;
+  }
+
   // ---- One thread ----
   function Thread(root) {
     var self = this;
     this.root = root;
     this.target = (root.getAttribute("data-sidenotes") || "").trim().toLowerCase();
     this.name = (root.getAttribute("data-name") || "").trim();
-    var rpc = root.getAttribute("data-rpc");
-    this.rpc = rpc && /^https:\/\//.test(rpc) ? [rpc] : CONFIG.rpcUrls;
+    this.rpc = rpcOf(root.getAttribute("data-rpc"));
     this.hash = keccak(utf8(this.target));
     this.limit = Math.max(0, parseInt(root.getAttribute("data-limit") || "0", 10) || 0);
     this.expanded = false;
     this.notes = [];
     this.next = null; // next block to read, 0 when the history is complete
+    this.total = null; // the contract's count of notes (kind 0) for this target, hidden ones included
+    this.ids = {}; // note ids already read
+    this.reading = null; // the read in progress
+    this.pageError = null; // why the last read of older notes failed; the cursor stays for a retry
+    this.wantAll = false; // "all N notes" was opened: keep reading until the history is complete
+    this.pending = {}; // "note id:kind" of actions waiting on the wallet or the chain
     this.account = null;
     this.times = {}; // block -> unix seconds
     this.flash = null; // { at: note id, text, hash, error }: one line beside what changed
@@ -390,33 +443,63 @@
   };
 
   // Newest first: start at target(hash).last, read every Note log for this target in that block, then
-  // follow the earliest log's prevBlock. One read stops after PAGE notes or MAX_BLOCKS blocks.
+  // follow the earliest log's prevBlock. One read stops after PAGE notes or MAX_BLOCKS blocks. Each block
+  // is shown as soon as it arrives. A fresh read (first load, after a post) stops at a block already read.
   var MAX_BLOCKS = 60;
   Thread.prototype.load = function (fresh) {
     var self = this;
     if (!this.target || utf8(this.target).length > 200) { this.say("this target is empty or longer than 200 bytes.", true); this.head.textContent = ""; return Promise.resolve(); }
-    var got = 0, blocks = 0, fetched = [];
+    if (this.reading) return this.reading.then(function () { return fresh ? self.load(true) : undefined; });
+    var got = 0, blocks = 0, before = this.next, seenAtStart = {};
+    for (var k in this.seen || {}) seenAtStart[k] = 1;
+    this.seen = this.seen || {};
+    this.pageError = null;
     var start = fresh
-      ? this.call("eth_call", [{ to: CONFIG.address, data: SEL_TARGET + this.hash.slice(2) }, "latest"]).then(function (r) { return parseInt(r.slice(66, 130), 16); })
+      ? this.call("eth_call", [{ to: CONFIG.address, data: SEL_TARGET + this.hash.slice(2) }, "latest"]).then(function (r) {
+        var d = String(r || "").replace(/^0x/, "");
+        if (d.length >= 192) { self.total = Number(BigInt("0x" + wordAt(d, 2))); self.render(); }
+        return parseInt(wordAt(d, 1) || "0", 16) || 0;
+      })
       : Promise.resolve(this.next);
     function step(block) {
-      if (!block || got >= PAGE || blocks >= MAX_BLOCKS) { self.next = block; return; }
+      if (!block) { self.next = 0; return; }
+      if (fresh && seenAtStart[block]) { self.next = before; return; }
+      self.next = block; // a failed read leaves the cursor here, for a retry
+      if (got >= PAGE || blocks >= MAX_BLOCKS) return;
       blocks++;
-      var h = "0x" + block.toString(16);
-      return self.call("eth_getLogs", [{ address: CONFIG.address, fromBlock: h, toBlock: h, topics: [TOPIC, null, null, self.hash] }]).then(function (logs) {
-        var ns = logs.map(decodeNote).sort(function (a, b) { return a.logIndex - b.logIndex; });
+      return blockNotes(self.rpc, block, self.hash).then(function (ns) {
+        ns.sort(function (a, b) { return a.logIndex - b.logIndex; });
         if (!ns.length) { self.next = 0; return; }
-        ns.forEach(function (n) { fetched.push(n); if (n.kind === 0) got++; });
-        return step(ns[0].prevBlock < block ? ns[0].prevBlock : 0);
+        self.seen[block] = 1;
+        ns.forEach(function (n) { if (!self.ids[n.id]) { self.ids[n.id] = 1; self.notes.push(n); } if (n.kind === 0) got++; });
+        self.next = ns[0].prevBlock < block ? ns[0].prevBlock : 0;
+        self.loaded = true;
+        self.render();
+        return step(self.next);
       });
     }
-    return start.then(step).then(function () {
-      var have = fresh ? [] : self.notes;
-      fetched.forEach(function (n) { if (!have.some(function (o) { return o.id === n.id; })) have.push(n); });
-      self.notes = have;
-      self.loaded = true;
+    this.reading = start.then(step).then(function () {
+      self.reading = null; self.loaded = true; self.render();
+    }, function (e) {
+      self.reading = null;
+      var msg = String((e && e.message) || e).toLowerCase();
+      if (!self.loaded) { self.head.textContent = "unavailable"; self.say("unable to read notes: " + msg, true); }
+      else self.pageError = "unable to read older notes: " + msg;
       self.render();
-    }, function (e) { self.head.textContent = "unavailable"; self.say("unable to read notes: " + e.message, true); });
+    });
+    this.render();
+    return this.reading;
+  };
+  // "all N notes": keep reading older pages until the history is complete or a read fails.
+  Thread.prototype.loadAll = function () {
+    var self = this;
+    this.wantAll = true;
+    if (this.walking) return;
+    this.walking = true;
+    (function more() {
+      if (!self.next || self.pageError) { self.walking = false; self.render(); return; }
+      self.load(false).then(more);
+    })();
   };
 
   Thread.prototype.say = function (msg, error) {
@@ -481,13 +564,17 @@
       if (p && p.kind === 0 && !hidden[p.id]) (replies[n.parent] = replies[n.parent] || []).push(n); else top.push(n);
     });
     top.reverse();
-    var count = this.notes.filter(function (n) { return n.kind === 0 && !hidden[n.id]; }).length;
-    if (this.loaded) {
+    var visible = this.notes.filter(function (n) { return n.kind === 0 && !hidden[n.id]; }).length;
+    var complete = this.loaded && !this.next && !this.reading;
+    // Until the history is read, the contract's count less the hides read so far; then the notes shown.
+    var count = complete || this.total == null ? visible : Math.max(visible, this.total - Object.keys(hidden).length);
+    if (this.loaded || this.total != null) {
       var kind = kindOf(this.target, acct);
       this.head.textContent = group(count) + " about " + (this.name || (kind ? "this " + kind : this.target));
     }
     // Keep reply drafts and focus across the redraw.
-    var focused = document.activeElement && this.list.contains(document.activeElement) ? document.activeElement.getAttribute("data-sn-for") : null;
+    var ae = document.activeElement, focused = null;
+    if (ae && (this.list.contains(ae) || this.paging.contains(ae))) focused = ae.getAttribute("data-sn-for") || ae.getAttribute("data-sn-key");
 
     function item(n, depth) {
       var li = el("li", "sn-note");
@@ -503,7 +590,7 @@
 
       var bar = el("div", "sn-bar"), left = el("div"), right = el("div");
       var kids = replies[n.id] || [], lc = Object.keys(likes[n.id] || {}).length;
-      var rb = el("button", "sn-act"); rb.type = "button";
+      var rb = el("button", "sn-act"); rb.type = "button"; rb.setAttribute("data-sn-key", n.id + ":reply");
       rb.appendChild(icon(BUBBLE)); if (kids.length) rb.appendChild(el("span", null, group(kids.length)));
       rb.setAttribute("aria-label", "reply" + (kids.length ? ", " + kids.length + (kids.length === 1 ? " reply" : " replies") : ""));
       rb.setAttribute("aria-expanded", self.open === n.id ? "true" : "false");
@@ -512,15 +599,16 @@
         var t = self.open && self.list.querySelector('[data-sn-for="' + self.open + '"]'); if (t) t.focus();
       };
       left.appendChild(rb);
-      var hb = el("button", "sn-act"); hb.type = "button";
+      var hb = el("button", "sn-act"); hb.type = "button"; hb.setAttribute("data-sn-key", n.id + ":like");
       hb.appendChild(icon(HEART)); if (lc) hb.appendChild(el("span", null, group(lc)));
       hb.setAttribute("aria-label", "like" + (lc ? ", " + lc + (lc === 1 ? " like" : " likes") : ""));
       hb.setAttribute("aria-pressed", liked[n.id] ? "true" : "false");
-      if (liked[n.id]) hb.disabled = true;
+      if (liked[n.id] || self.pending[n.id + ":1"]) hb.disabled = true;
       hb.onclick = function () { self.send("", n.id, 1, hb, null, null, n.id); };
       left.appendChild(hb);
       if (acct && acct === n.author) {
-        var hide = el("button", "sn-act sn-quiet", "hide"); hide.type = "button";
+        var hide = el("button", "sn-act sn-quiet", "hide"); hide.type = "button"; hide.setAttribute("data-sn-key", n.id + ":hide");
+        if (self.pending[n.id + ":2"]) hide.disabled = true;
         hide.onclick = function () { self.send("", n.id, 2, hide, n.author, null, n.id); };
         right.appendChild(hide);
       }
@@ -536,7 +624,7 @@
       }
       if (self.open === n.id) li.appendChild(self.compose(n));
       if (kids.length) {
-        var ol = el("ol", "sn-replies");
+        var ol = el("ol", depth >= 4 ? "sn-replies sn-flat" : "sn-replies");
         kids.forEach(function (r) { ol.appendChild(item(r, depth + 1)); });
         li.appendChild(ol);
       }
@@ -547,16 +635,30 @@
     shown.forEach(function (n) { self.list.appendChild(item(n, 0)); });
     if (this.loaded && !top.length) this.list.appendChild(el("li", "sn-empty sn-small", this.next ? "no visible notes in this batch." : "no notes yet. the first one starts the thread."));
     this.paging.textContent = "";
-    var more = null;
-    if (shown.length < top.length) {
+    var more = null, older = this.loaded && this.next && count > visible;
+    if (this.limit && !this.expanded && (shown.length < top.length || older)) {
       more = el("button", null, "all " + group(count) + " notes ↓");
-      more.onclick = function () { self.expanded = true; self.render(); var f = self.list.children[self.limit]; if (f) { var b = f.querySelector("button"); if (b) b.focus(); } };
-    } else if (this.next) {
+      more.onclick = function () {
+        self.expanded = true; self.render();
+        var f = self.list.children[self.limit]; if (f) { var b = f.querySelector("button"); if (b) b.focus(); }
+        self.loadAll();
+      };
+    } else if (this.loaded && this.next && this.pageError) {
+      more = el("button", null, "retry older notes ↓");
+      more.onclick = function () { self.pageError = null; if (self.wantAll) self.loadAll(); else self.load(false); };
+    } else if (this.loaded && this.next && (this.reading || this.walking)) {
+      more = el("button", null, "reading… " + group(visible) + " of " + group(count) + " notes");
+      more.disabled = true;
+    } else if (this.loaded && this.next) {
       more = el("button", null, "show older notes ↓");
-      more.onclick = function () { more.disabled = true; more.textContent = "reading…"; self.load(false); };
+      more.onclick = function () { self.load(false); };
     }
-    if (more) { more.type = "button"; this.paging.appendChild(more); }
-    if (focused) { var f = this.list.querySelector('[data-sn-for="' + focused + '"]'); if (f) f.focus(); }
+    if (more) { more.type = "button"; more.setAttribute("data-sn-key", "more"); this.paging.appendChild(more); }
+    if (this.pageError && this.loaded) { var pe = el("p", "sn-status sn-small sn-err", this.pageError); pe.setAttribute("role", "status"); this.paging.appendChild(pe); }
+    if (focused) {
+      var f = this.list.querySelector('[data-sn-for="' + focused + '"]') || this.root.querySelector('[data-sn-key="' + focused + '"]');
+      if (f && !f.disabled) f.focus();
+    }
     this.loadTimes();
     this.fillTimes();
     this.fillNames();
@@ -569,13 +671,14 @@
     var id = "sn-" + Math.random().toString(36).slice(2);
     var label = el("label", null, parent ? "reply to " + (names[parent.author] || short(parent.author)) : "write a note about " + (this.name || this.target));
     label.htmlFor = id;
-    label.style.cssText = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap";
+    label.className = "sn-label sn-vh";
     var ta = el("textarea"); ta.id = id; ta.placeholder = parent ? "write a reply" : "write a note"; ta.rows = parent ? 2 : 3;
     ta.setAttribute("data-sn-for", parent ? parent.id : "top");
     if (parent && this.drafts[parent.id]) ta.value = this.drafts[parent.id];
     var row = el("div", "sn-row");
     var counter = el("span", "sn-small"); counter.setAttribute("aria-live", "polite");
     var btn = el("button", "sn-go", parent ? "reply" : "post note"); btn.type = "submit";
+    if (this.pending[(parent ? parent.id : "compose") + ":0"]) btn.disabled = true;
     row.appendChild(counter); row.appendChild(btn);
     form.appendChild(label); form.appendChild(ta); form.appendChild(row);
     function count() {
@@ -611,6 +714,10 @@
     var mine = ++this.seq;
     if (!eth) { this.show(at, "posting needs a browser wallet. open this page in a wallet app's browser. reading works without one.", null, true); return; }
     var chainHex = "0x" + CONFIG.chainId.toString(16);
+    // One request per note and action at a time: the control stays disabled across redraws until it ends.
+    var key = at + ":" + kind;
+    if (this.pending[key]) return;
+    this.pending[key] = 1;
     btn.__sending = true; btn.disabled = true;
     function ensureChain() {
       return eth.request({ method: "eth_chainId" }).then(function (c) {
@@ -660,7 +767,12 @@
     }).catch(function (e) {
       if (mine !== self.seq) return;
       self.show(at, e && e.code === 4001 ? "you rejected the request in your wallet. nothing was sent." : "unable to post: " + String((e && e.message) || e).toLowerCase(), null, true);
-    }).then(function () { btn.__sending = false; if (btn.isConnected) btn.disabled = false; });
+    }).then(function () {
+      delete self.pending[key];
+      btn.__sending = false;
+      if (btn.isConnected) btn.disabled = false;
+      if (at !== "compose") self.render();
+    });
   };
 
   function init() {
@@ -669,7 +781,7 @@
   }
   window.Sidenotes = {
     init: init, keccak: function (s) { return keccak(utf8(s)); }, encodePost: encodePost, decodeNote: decodeNote, config: CONFIG,
-    topic: TOPIC, call: pub, name: ensName, mark: mark, ago: ago, short: short, kindOf: kindOf, costText: costText,
+    topic: TOPIC, call: pub, blockNotes: function (block, targetHash) { return blockNotes(CONFIG.rpcUrls, block, targetHash || null); }, name: ensName, mark: mark, ago: ago, short: short, kindOf: kindOf, costText: costText,
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
 })();

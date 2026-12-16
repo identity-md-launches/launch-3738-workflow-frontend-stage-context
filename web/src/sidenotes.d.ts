@@ -11,6 +11,8 @@ export type SidenotesApi = {
   config: { address: string; chainId: number; rpcUrls: string[]; explorer: string };
   topic: string;
   call<T = unknown>(method: string, params: unknown[]): Promise<T>;
+  /** The Note logs of one block (optionally one target), by eth_getLogs or, when refused, eth_getBlockReceipts. */
+  blockNotes(block: number, targetHash?: string | null): Promise<EmbedNote[]>;
   name(address: string): Promise<string | null>;
   mark(address: string): SVGSVGElement;
   ago(seconds: number): string;

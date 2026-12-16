@@ -117,8 +117,11 @@ h2 { font: 600 var(--t-h2)/1.25 var(--sans); letter-spacing: -0.01em; }
 .flow-out p b { display: block; font-weight: 600; }
 
 /* 5 chips */
-.chips { list-style: none; padding: 0; margin-top: 24px; display: flex; flex-wrap: wrap; gap: 12px; }
-.chips li { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 1px solid var(--ink); white-space: nowrap; }
+/* one row of six; on narrow screens the row scrolls inside its own region, never the page */
+.chips-scroll { margin-top: 24px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
+.chips-scroll:focus-visible { outline-offset: 4px; }
+.chips { list-style: none; padding: 0; display: flex; flex-wrap: nowrap; gap: 12px; width: max-content; }
+.chips li { flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 1px solid var(--ink); white-space: nowrap; }
 
 /* 6 code */
 .code { position: relative; margin-top: 24px; background: var(--code-bg); color: var(--code-ink); border: 1px solid var(--ink); }

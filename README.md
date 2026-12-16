@@ -73,6 +73,36 @@ Commit `dist/` after building.
   page is sidenotes.js itself, so the site has no wallet code of its own.
 - **Fonts:** Inter and IBM Plex Mono are served from `dist/assets/`.
 
+## Revision: review findings
+
+Each finding was reproduced against the previously accepted export before it was changed. See
+`docs/validation.md` for the results before and after.
+
+- **History reader** (`blockNotes` in `web/embed/sidenotes.src.js`): each block is read with
+  `eth_getLogs`, trying each RPC once. When every RPC refuses or throttles that, it reads the
+  block's receipts (`eth_getBlockReceipts`) on the same RPCs and keeps only logs from this
+  contract, this event and (for a thread) this target. Each block is shown as soon as it
+  arrives. The home thread, the cost sample and the `/docs/` feed (through
+  `window.Sidenotes.blockNotes`) all use it. Receipts read this way also feed the cost line.
+- **"all N notes ↓"** reads on until the history is complete, showing "reading… X of N notes".
+  N starts from the contract's count for the target, less the author hides read so far. A failed
+  read shows "retry older notes ↓" and the error. The button stays enabled and keeps the cursor.
+- **Deep replies:** at most four levels of inset, so the bar stays on one line at 390 px.
+- **`data-rpc`:** resolved against `document.baseURI`. Absolute https URLs work, and so do http(s)
+  URLs on the page's own origin, such as `/rpc`. A missing or invalid value uses the defaults.
+- **Cost line:** pages back until it has 10 notes (kind 0) or reaches the start of the history.
+  It no longer stops after 25 blocks.
+- **`data-style="none"`:** no inline styles. The label has the class `sn-vh` and is hidden only by
+  the default stylesheet.
+- **Docs feed:** every row has one kind label. New kinds: `launch` for `imd:launch:…` and
+  `target` for any other plain-text target. The conventions table has the launch row again.
+- **Example author:** `snowwriter.example`, a reserved `.example` name (it was `name.eth`).
+- **Chips:** kept in one row; at narrow widths the row scrolls inside a focusable region.
+- **Pending actions:** a pending like, hide or reply stays disabled across redraws. Its handler
+  ignores a second click.
+- **Dark error colour:** `#ff7f72` on dark paper for errors and the over-limit counter. Light
+  mode keeps `#b3261e`.
+
 ## Contract check
 
 The phrase "no owner, cannot be changed" stays. I read `src/Sidenotes.sol` (the deployed source at
@@ -93,16 +123,19 @@ commit `ed0e912a…`). It has no owner, admin, role, proxy or upgrade path, no `
   without a token. drpc allows only single-block ranges and rate-limits quickly. A thread with a
   long history can load slowly or show "unable to read notes" until the limit clears. `data-rpc`
   can point a site at another RPC.
-- **Not verified here:** live reads, live ENS names and the live cost range were not verified
-  from this machine, because the RPCs throttled it. Browser checks ran against a fixture RPC
-  instead. See `docs/validation.md`.
+- **Live data:** the browser checks run against fixture RPCs. In this revision the taste probe's
+  390 px screenshot, taken against the live RPCs, showed the live thread with real notes and
+  "recent notes cost 4 to 24 cents · public forever". Live ENS names were not verified. See
+  `docs/validation.md`.
 - **Hosting:** the "Hosted" row and sidenotes.imd.site serving `/sidenotes.js` depend on the
   publishing step after this job. It pins the committed `dist/`.
 
 ## Validation summary
 
 - **Build:** `npm run build` passes, including `tsc --noEmit`.
-- **Unit tests:** `npm test` 6/6.
+- **Unit tests:** `npm test` 6/6 (now including the `launch` and `target` kinds).
+- **Review findings:** a scratch Playwright harness with a configurable fixture RPC. The
+  previously accepted export passes 2/16 checks and this export passes 16/16.
 - **Browser checks:** `node tests/e2e.mjs` 106/106 (fixture RPC; 1280 and 390, light and dark,
   with and without a wallet).
 - **Taste probe:** 14/16. The two failures, the bar wordmark read as an eyebrow and the repeated

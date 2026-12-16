@@ -15,7 +15,7 @@ Minimal, lowercase, white paper with 1 px ink rules and square corners. Taken fr
 | border (boxes) | ink | `--sn-border` → `--_b` | ink | ink |
 | radius | 0 | `--sn-radius` → `--_r` | `0` | `0` |
 | code box | `--code-bg` / `--code-ink` | none | `#0b0b0b` / `#f4f4f2` | `#1a1a18` / `#f4f4f2` |
-| error | none | `.sn-err` | `#b3261e` | `#b3261e` |
+| error | none | `--_e` on `.sn-err`, `.sn-over` | `#b3261e` | `#ff7f72` |
 
 The page follows `prefers-color-scheme`. Its live thread uses `data-theme="auto"`. The script on
 its own defaults to light. Identity-mark cells are always `#0b0b0b` on the accent, in both themes.
@@ -52,9 +52,20 @@ its own defaults to light. Identity-mark cells are always `#0b0b0b` on the accen
   (`pre-wrap`, plain text). Then a bar that never wraps. On the left: the bubble with the reply
   count and the heart with the like count (filled when pressed). Both are 18 px, stroke 1.8,
   square caps. On the right: "hide" on the visitor's own notes, then "tx ↗".
-- **Replies:** indented, with a 2 px line-coloured rule on the left. The reply box is the same box,
-  smaller, with the button "reply".
-- **Paging:** "all N notes ↓" (with `data-limit`) or "show older notes ↓".
+- **Replies:** indented, with a 2 px line-coloured rule on the left. At most four levels are inset.
+  Deeper levels (`.sn-replies.sn-flat`) stay nested in the list but add no margin, padding or rule;
+  the fourth level's rule runs beside them. This keeps the bar on one line at 390 px at any depth.
+  The reply box is the same box, smaller, with the button "reply".
+- **Labels:** the textarea labels carry `.sn-label.sn-vh`. The default stylesheet hides `.sn-vh`
+  visually. With `data-style="none"` nothing is inline, so the host styles the label.
+- **Paging:** "all N notes ↓" (with `data-limit`) opens the loaded notes in place and keeps reading
+  until the history is complete. Meanwhile a disabled button reads "reading… X of N notes". If a
+  read fails, "retry older notes ↓" stays enabled with the error beside it, and the cursor is kept.
+  Without `data-limit` the paging is "show older notes ↓". N starts from the contract's count for
+  the target, less the author hides read so far. Once the history is complete it is the number
+  of notes shown.
+- **Pending actions:** a like, hide or reply waiting on the wallet or the chain keeps its control
+  disabled across redraws (per note and action) until it ends.
 - **Foot:** "public · stored on ethereum" and "sidenotes ↗".
 - **Options:** `data-theme`, `data-accent`, `data-font="inherit"`, `data-style="none"` (no
   stylesheet, class names only, SVGs keep presentation attributes), `data-limit`, `data-rpc`.
@@ -67,7 +78,9 @@ its own defaults to light. Identity-mark cells are always `#0b0b0b` on the accen
 - **Boxes:** two `.box` panels (1 px ink border).
 - **Flow drawing:** `figure.flow`, marked "example". One note card, an SVG of three arrows, and
   three equal-height `.card`s with an accent `.hl` row. Captions sit directly under each card.
-- **Chips:** name plus a boxed `.kind` label.
+- **Chips:** name plus a boxed `.kind` label, in one row (`flex-wrap: nowrap`). On narrow screens
+  the row scrolls inside `.chips-scroll`, a focusable region named "six kinds of address", so the
+  page never scrolls sideways.
 - **Code:** `.code` dark box with a "copy" button and a status. The hide-list line is a `<mark>` in
   the accent.
 - **Moderation:** text, plus the hidelists card. Its icon is copied from hidelists.imd.site at

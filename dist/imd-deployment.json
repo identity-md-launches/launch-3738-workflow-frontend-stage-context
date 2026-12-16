@@ -22,8 +22,8 @@
       "sha256": "eac3ff9ba0222c1490bcd6e4f1ee5e5f9a05f458e1fd9bdfd3c74644ecd87661"
     },
     {
-      "path": "assets/docs-Ce8Xrlrs.js",
-      "sha256": "c2c4ff04a7fcc78fdedb4106fa10f253175ae04994735b4071b98f86ced48c8f"
+      "path": "assets/docs-BPZBr9by.js",
+      "sha256": "cd00e7c785a8587c276427e4a8940284c7dcd2063c6db1472ddcb1ef50f6f0df"
     },
     {
       "path": "assets/ibm-plex-mono-latin-400-normal-B6RhGwqP.woff2",
@@ -42,20 +42,20 @@
       "sha256": "f9a06e79cd3a2a20951c0f0e28f66dd0e6d3fda73911d640a2125c8fcb78f21a"
     },
     {
-      "path": "assets/main-BfCQ1_GL.js",
-      "sha256": "51e8d1d56a286f9aad76a630eeaebdf86518f5182e50d9de9686db16b9ef619a"
+      "path": "assets/main-87AOUAXB.js",
+      "sha256": "fd3417491f1349c87fbca93c13e26d0f7c6fc0049d27b96f94ad9c76ee551cda"
     },
     {
-      "path": "assets/ready-KiRN0P3o.js",
+      "path": "assets/ready-BoxPyKRP.js",
       "sha256": "af4aa62f3c5ac6d9592439ca822fc807ac2fa085996074a1ea20b380ab9c1def"
     },
     {
-      "path": "assets/ready-kq0QJ2ZD.css",
-      "sha256": "f2d7e8d802564e8dff1fd13a525c8f3116e0caf5e220b7c67e91c58d1b778c04"
+      "path": "assets/ready-C7LLduKI.css",
+      "sha256": "c2f654fdf061c7b94fc31c3f20f5fc0cc52e4ac9e3900a57ceb68def661a02f4"
     },
     {
       "path": "docs/index.html",
-      "sha256": "84fe9607cbdec3852d8984a56812f78e35790c58615410ad2d4b1acf201cb910"
+      "sha256": "7b94094d77dd74b4c5fe7610981a6bfdd5eb4c8d4f670d5f858dee768bbfdaa1"
     },
     {
       "path": "favicon.svg",
@@ -67,7 +67,7 @@
     },
     {
       "path": "index.html",
-      "sha256": "7f373d4066c62ff182d342c79f65af374565419b3ecff9a62b528c0a8da63483"
+      "sha256": "b9920dee1fcdff72dfa0f6b94dd9df7b6f06038b62100c6d46d6c0262df4bcb2"
     },
     {
       "path": "og.png",
@@ -75,7 +75,7 @@
     },
     {
       "path": "sidenotes.js",
-      "sha256": "59af011c61552c4eb5c568a845dfdefc48f8f0099ef38c6652d73038a7008fd2"
+      "sha256": "dd84c5db9f74b89865f2cf752ef341f137755c2fadd3a8bae6dd73fba96c4c00"
     }
   ],
   "network": {

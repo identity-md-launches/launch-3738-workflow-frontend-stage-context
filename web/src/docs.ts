@@ -1,6 +1,6 @@
 import "./site.css";
 import { sidenotes } from "./ready";
-import type { EmbedNote, RawLog, SidenotesApi } from "./sidenotes.d";
+import type { EmbedNote, SidenotesApi } from "./sidenotes.d";
 import { thingOf } from "./thing";
 
 const PAGE = 25; // notes per read
@@ -26,9 +26,8 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
 async function walk(s: SidenotesApi, start: number): Promise<number> {
   let block = start, posts = 0;
   for (let reads = 0; block > 0 && posts < PAGE && reads < MAX_BLOCKS; reads++) {
-    const h = "0x" + block.toString(16);
-    const logs = await s.call<RawLog[]>("eth_getLogs", [{ address: s.config.address, fromBlock: h, toBlock: h, topics: [s.topic] }]);
-    const ns = logs.map((l) => s.decodeNote(l)).sort((a, b) => a.logIndex - b.logIndex);
+    // The embed's history reader: eth_getLogs, or the block's receipts when the logs are refused.
+    const ns = (await s.blockNotes(block)).sort((a, b) => a.logIndex - b.logIndex);
     if (!ns.length) return 0;
     for (const n of ns) { all.set(n.id, n); if (n.kind === 0) posts++; }
     const prev = ns[0].prevGlobalBlock;
@@ -53,7 +52,7 @@ function draw(s: SidenotesApi) {
     s.name(n.author).then((v) => { if (v) name.textContent = v; });
     const thing = thingOf(n.target, n.author, s.config.address);
     who.append(name, document.createTextNode(" on "), el("span", undefined, thing.label), document.createTextNode(" "));
-    if (thing.kind) who.appendChild(el("span", "kind", thing.kind));
+    who.appendChild(el("span", "kind", thing.kind));
     const t = el("time", undefined, "…");
     t.title = `block ${n.block}`;
     t.dataset.block = String(n.block);
