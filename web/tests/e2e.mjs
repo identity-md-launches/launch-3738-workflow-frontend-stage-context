@@ -167,7 +167,9 @@ try {
       const y = await page.evaluate(() => document.getElementById("add").getBoundingClientRect().top);
       check("add it to a page scrolls to the snippet", y >= -2 && y < 200, `top ${Math.round(y)}px`);
       await ctx.grantPermissions(["clipboard-read", "clipboard-write"]);
-      await page.locator("#add .copy").click();
+      // the two lines sit under the "any other site" tab
+      await page.locator("#add-tab-any").click();
+      await page.locator("#add-any .copy").click();
       const clip = await page.evaluate(() => navigator.clipboard.readText()).catch(() => "");
       check("copy puts the two lines on the clipboard", clip.includes("sidenotes.js") && clip.includes('data-sidenotes="https://name.imd.site"'));
       // a posted note without a wallet explains what is needed
@@ -311,8 +313,9 @@ try {
     // copy under "moderation"
     await ctx.grantPermissions(["clipboard-read", "clipboard-write"]);
     const copies = page.locator(".copy");
-    check("two copy buttons", (await copies.count()) === 2);
-    await copies.nth(1).click();
+    check("five copy buttons (brief, hidelists twice, two lines, three lines)", (await copies.count()) === 5, String(await copies.count()));
+    await page.locator("#mod-tab-any").click();
+    await page.locator("#mod-any .copy").click();
     const clip = await page.evaluate(() => navigator.clipboard.readText()).catch(() => "");
     check("moderation copy puts the three lines on the clipboard", clip.includes("sidenotes.js") && clip.includes("hidelists.js") && clip.split("\n").length === 3, clip.split("\n").length + " lines");
     // links between the two pages use full file names
@@ -320,7 +323,7 @@ try {
     check("home links to docs use docs/index.html", homeLinks.length >= 2 && homeLinks.every((h) => /^\.\/docs\/index\.html(#\w+)?$/.test(h)), homeLinks.join(" "));
     await page.goto(base + "/docs/index.html");
     const docLinks = await page.evaluate(() => [...document.querySelectorAll(".brand, .bar nav a:not([target]), .foot-in p:last-child a")].map((a) => a.getAttribute("href")));
-    check("docs links use index.html", docLinks.every((h) => /index\.html(#\w+)?$/.test(h)), docLinks.join(" "));
+    check("docs links use index.html (and ../integrate.txt)", docLinks.every((h) => /index\.html(#\w+)?$/.test(h) || h === "../integrate.txt"), docLinks.join(" "));
     const r = await fetch(base + "/docs/index.html");
     check("docs/index.html is the docs page", r.ok && /<title>sidenotes docs/.test(await r.text()));
     await ctx.close();

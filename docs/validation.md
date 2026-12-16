@@ -244,3 +244,99 @@ thread.
 
 - The "Hosted" row and sidenotes.imd.site serving `/sidenotes.js` come from the publishing step
   after this job. It pins the committed `dist/`. Nothing was published from this machine.
+
+## For builders pass (16 dec 2026)
+
+Scope: "add it to a page" and "moderation" on `/` (tabs, brief box, hidelists box), the builder line
+under the top button, the foot link on `/` and `/docs/`, the alternate links in both heads, and the
+new files `/integrate.txt`, `/sidenotes.js.sha256` and `/llms.txt`. sidenotes.js is unchanged
+(sha-256 `7c5d33d5…2274`, byte-identical to the previous export).
+
+### Commands and results
+
+- `cd web && npm ci && npm run build`: passes. It runs the ABI hash check, `tsc --noEmit` and
+  vite build. The manifest step reports `sidenotes.js sha-256 7c5d33d57495…2274; integrate.txt
+  3177 characters` and `manifest: 19 assets, 215 KiB total`.
+- `npm run typecheck`: no errors. `npm test`: 6/6.
+- `node tests/builders.mjs test/scratch/shots`: **74/74** (Playwright Chromium headless, with the
+  system libraries from `/tmp/pwlibs` through `LD_LIBRARY_PATH`). It checks:
+  - **Digest:** `/sidenotes.js.sha256` is one line of hex and equals the sha-256 of the served
+    `/sidenotes.js`.
+  - **`/integrate.txt`:** served as `text/plain` and 3,177 characters. The briefed parts come in
+    the briefed order, from "what it is" to "reading notes without the script". It names the
+    contract and all six options, says "no ether / no approvals / signs no messages", and has no
+    "we/our/us".
+  - **`/llms.txt`:** three lines, including "to add sidenotes to a site read /integrate.txt".
+  - **Raw HTML of `/`:** the brief, the moderation line and the two lines, after decoding entities.
+    Three `href="./integrate.txt"` (head, top line, foot), and the alternate link in the head.
+  - **`/docs/`:** its alternate link and foot link go to `../integrate.txt`, and that file exists.
+  - **JavaScript disabled, at 1280 and 390:** the brief and both lines are visible. The labels
+    read "building on imd, any other site, building on imd, any other site". No tab row and no
+    hidden text. The builder line is visible, with no horizontal overflow.
+  - **Content-security-policy fixture:**
+    - `default-src 'self'; script-src 'self'` is sent, and `./sidenotes.js` loads and draws the
+      thread: head and post box. No script-src violation; the inline style and node reads are
+      blocked by `default-src`.
+    - With imd's `connect-src https:` added, the copy reads "4 about this app" and shows 4 notes.
+    - The same page with `src="https://sidenotes.imd.site/sidenotes.js"`, under both policies:
+      `window.Sidenotes` stays undefined and nothing is drawn. The browser never requests the
+      file (that route would have served the real script), and it reports
+      `script-src-elem https://sidenotes.imd.site/sidenotes.js`.
+  - **With scripts, at 1280 and 390:** the builder line is under the button and in the first
+    screen (bottom at 388 px and 339 px). The foot order is docs ↗, for builders ↗, newest notes ↗.
+    The heading and new line are as briefed.
+  - **Tabs, both groups:** "building on imd" is selected first, with the roles and
+    `aria-labelledby` set. A click switches. ArrowRight wraps, and End and Home work.
+  - **Copy:** each "copy" puts exactly the brief or the moderation line on the clipboard. The
+    status reads "copied the brief". The lines under the boxes are exact.
+  - **Layout and wording:** the brief wraps inside its box, the tabs are 44 px tall, there is no
+    overflow, no "we/our/us" and no console errors.
+- `node tests/e2e.mjs`: **138/138**. Three checks were changed for the tabs. The two-line copy and
+  the three-line copy now select "any other site" first. There are five copy buttons instead of
+  two. The docs foot may link `../integrate.txt`.
+- Screenshots viewed: `home-1280.png`, `home-390-first.png`, and section shots of "add it to a page"
+  at 390 with and without scripts and "moderation" at 390. They are in `test/scratch/` and are not
+  delivered.
+
+### Better Interface review (six domains) of the changed parts
+
+| domain | coverage |
+| --- | --- |
+| accessibility | Checked: ARIA tabs (APG keyboard model, roving `tabindex`, `aria-selected`, `aria-controls`/`aria-labelledby`), 44 px tabs, `role="status"` copy feedback, `h3` labels for readers without scripts. Not performed: screen-reader session; a screenshot of the focused tab ring (the global `:focus-visible` 2 px outline applies, with `outline-offset: 3px` on tabs). |
+| layout | Checked: 1280 and 390 screenshots, no overflow at either, tabs attached to the box they control; the 320 px reflow is covered by the taste probe's layout check (pass). |
+| writing | Checked: lowercase, texts as briefed, copy status names what was copied, no "we/our/us" (test). |
+| typography | Checked: only existing sizes (12, 15, 16 px); taste probe type-sizes and type-faces pass. |
+| colors | Checked: tabs reuse ink, paper and accent; taste probe contrast check passes. No separate contrast ratios measured. |
+| ui | Checked: selected tab is ink and joins the dark code box; hover in the accent; copy buttons as before. |
+
+Findings and fixes:
+
+1. **MEDIUM**, `web/src/site.css:132`: `.tablist { display: flex }` overrode the `hidden`
+   attribute, so without scripts a tab row showed whose buttons did nothing. The test
+   "no scripts: no tab row" failed. Fixed by `.tablist[hidden] { display: none; }`
+   (`site.css:133`). On recheck it passes at 1280 and 390.
+2. **MEDIUM**, `web/src/site.css:115` and `:215`: the "copied …" status, at 8 px from the box
+   bottom, sat over the last line of the brief at 390 px. The section screenshot shows "copy
+   failed, select the lines instead" over "https://sidenotes.imd.site/integrate.txt". The same
+   cause applies to every copy box. Fixed by 36 px bottom padding on `.code pre`. The recheck
+   screenshot shows the status on its own line.
+3. **LOW, kept**: the hidelists box and its line appear twice, in "add it to a page" and in
+   "moderation". The brief asks for both.
+4. **LOW, kept**: at 390 the brief box breaks long URLs mid-word (`overflow-wrap: anywhere`), so
+   a comma can start a line. The alternative is sideways scrolling in a box meant to be read and
+   copied.
+
+### Taste probe
+
+`IMD_PLAYWRIGHT=/tmp/imd-taste/node_modules/playwright/index.mjs node .imd/reads/skills/design-critic/scripts/taste.mjs --out test/scratch/taste`
+on the final export gives **14/16**. That is the same count as the previous export.
+
+- **eyebrows:** the "sidenotes" wordmark in the bar is read as a label above the h1. It is
+  unchanged from earlier passes.
+- **repetition:** "add it to a page" (button and heading) and the hidelists label, box and line,
+  which the brief puts in both tab groups.
+
+### Not done here
+
+- No screen reader and no physical phone. Mobile is Chromium at a 390 px viewport.
+- The live site is not checked; publishing happens after this job.

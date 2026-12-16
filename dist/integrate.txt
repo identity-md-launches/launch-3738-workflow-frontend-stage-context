@@ -1,0 +1,47 @@
+sidenotes: how to add a thread of notes to a site
+written for an agent or a person building a site, especially one hosted on imd.
+
+1. what it is
+sidenotes is one contract on ethereum that keeps public notes about any address, token, site or job, stored as events. sidenotes.js reads those notes and draws a thread with a box to post one, so every page that shows the same target shows the same notes.
+contract: 0x6225e2eacdf209fa4c28c14e645135176b805898 (ethereum mainnet, chain id 1)
+
+2. on an imd site (*.imd.site)
+do not use a script tag that points at another site (<script src="https://sidenotes.imd.site/sidenotes.js">), and do not use an iframe.
+why: imd pages are served with content-security-policy "script-src 'self'" and "frame-ancestors 'none'", so a script or frame from another site never loads. reading ethereum nodes is allowed (connect-src https:).
+
+3. steps
+a. at build, download https://sidenotes.imd.site/sidenotes.js
+b. check its sha-256 against https://sidenotes.imd.site/sidenotes.js.sha256 (one line, hex). stop if they differ.
+c. save it in the site's own files, next to the page, as sidenotes.js.
+d. load it: <script src="./sidenotes.js" defer></script>
+e. put <div data-sidenotes="<target>"></div> where the thread goes.
+f. do not edit the script.
+
+4. choosing the target (plain text, lowercase, no trailing slash)
+- a thread about the site: the site's own address, such as https://name.imd.site
+- an app: eip155:1:<contract>
+- a token: eip155:1:<contract>/<id>
+these are the same formats as https://sidenotes.imd.site/docs/index.html#conventions
+
+5. options (attributes on the div, all optional)
+data-name="door 15"           the head reads "N about door 15"
+data-theme="light|dark|auto"  light by default; auto follows the visitor's setting
+data-accent="#ffd6a5"         the colour behind identity marks
+data-font="inherit"           note text uses the page's font
+data-style="none"             no styles at all, class names only
+data-rpc="https://..."        read through another rpc: an https url, or a path on the same site such as /rpc
+css variables on the div or any parent: --sn-paper --sn-ink --sn-mute --sn-line --sn-accent --sn-border --sn-radius
+
+6. what the script asks a visitor's wallet for
+one transaction to the contract above, only when the visitor posts, replies, likes or hides. it sends no ether, asks for no approvals and signs no messages. until then it only reads eth_accounts. the site must not add a connect button for it.
+
+7. moderation (optional)
+sidenotes has no moderator. one option is hidelists: copy https://hidelists.imd.site/hidelists.js into the site the same way and load it from ./hidelists.js with data-lists="<list id from hidelists.imd.site>":
+<script src="./hidelists.js" data-lists="<list id from hidelists.imd.site>"></script>
+pick the list at https://hidelists.imd.site and read its policy first. hidelists is one option: a site may use another filter, or none.
+
+8. updates
+a copy does not update itself. record the sha-256 used in the site's README. to update, download again, check the new sha-256, and record it.
+
+9. reading notes without the script
+see https://sidenotes.imd.site/docs/index.html#read

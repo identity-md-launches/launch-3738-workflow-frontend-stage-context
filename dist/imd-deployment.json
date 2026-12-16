@@ -22,8 +22,8 @@
       "sha256": "eac3ff9ba0222c1490bcd6e4f1ee5e5f9a05f458e1fd9bdfd3c74644ecd87661"
     },
     {
-      "path": "assets/docs-C5Yiq-By.js",
-      "sha256": "c1e2ad9fa4e2fb028bcd47da3d65d4f020c8729993957f0f92ad15f173d6538d"
+      "path": "assets/docs-BDMMQRFv.js",
+      "sha256": "2d308510f6ad9476469f1a396c060b2fe5ed81163f0094de739834b9d6e760d9"
     },
     {
       "path": "assets/ibm-plex-mono-latin-400-normal-B6RhGwqP.woff2",
@@ -42,20 +42,20 @@
       "sha256": "f9a06e79cd3a2a20951c0f0e28f66dd0e6d3fda73911d640a2125c8fcb78f21a"
     },
     {
-      "path": "assets/main-3NZjLrsy.js",
-      "sha256": "5e71345c469f51fd6870cbc29d5ae4f3fb535ebd97735d7a5e529bff6a52c317"
+      "path": "assets/main-DHgfiFjV.js",
+      "sha256": "0d940b6768a9eef3fefb27c0895fb3bc7e7d87e499825b7fc32f71eb869dad60"
     },
     {
-      "path": "assets/ready-CIOaDyoU.js",
+      "path": "assets/ready-CSB8suFB.js",
       "sha256": "af4aa62f3c5ac6d9592439ca822fc807ac2fa085996074a1ea20b380ab9c1def"
     },
     {
-      "path": "assets/ready-Sn6y4mMv.css",
-      "sha256": "5f224ecb9e2471fb700154af1f1d845e12eb52cafaadcbcfb4aa8a511b13f873"
+      "path": "assets/ready-OYbTisSH.css",
+      "sha256": "e8b7f60a64da2493a97d3149a0e4cc4d77ad315fd23652e1e961db325ea5a188"
     },
     {
       "path": "docs/index.html",
-      "sha256": "6210cbb9909f716050379d2877cc68d045f3118989ef71da65d882d0a2746818"
+      "sha256": "26d3b1a0869c8c021cdf4377e3f0a4c47f5497745fa96194d5798b107c7b9588"
     },
     {
       "path": "favicon.svg",
@@ -67,7 +67,15 @@
     },
     {
       "path": "index.html",
-      "sha256": "6a92d3842f87b73e98f6c17fd2f32f0f18a807abbfb8224bdcb143839db6cd46"
+      "sha256": "b541ca762ee6a2a847b3f9e880220cb95efbd16b78a8014c57eb4d035d871b5e"
+    },
+    {
+      "path": "integrate.txt",
+      "sha256": "3d87b1da47549c00d8ba0929c70da4865c0d81f96d7a0ae971da1b5193af70fd"
+    },
+    {
+      "path": "llms.txt",
+      "sha256": "bff97c09ea95f526210a3f00cf69cfc618b3c5c956de61a2e2905134e66ef2d3"
     },
     {
       "path": "og.png",
@@ -76,6 +84,10 @@
     {
       "path": "sidenotes.js",
       "sha256": "7c5d33d57495b1702c71001c89622c6bcaf7eeaac509c882f60b987dcebb2274"
+    },
+    {
+      "path": "sidenotes.js.sha256",
+      "sha256": "aa7534734f51081531b5c19060a840b87d7b9ca7cd897b2b3c3cd8d87fc23cff"
     }
   ],
   "network": {

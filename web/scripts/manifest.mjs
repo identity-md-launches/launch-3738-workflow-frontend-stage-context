@@ -10,6 +10,20 @@ const dist = join(web, "..", "dist");
 const handoff = JSON.parse(readFileSync(join(web, "config/handoff.json"), "utf8"));
 const net = JSON.parse(readFileSync(join(web, "config/network.json"), "utf8"));
 
+// For builders: /sidenotes.js.sha256 is the hex digest of the sidenotes.js this export serves (one
+// line), and /integrate.txt is builders/integrate.txt with the address and chain from the handoff.
+const served = readFileSync(join(dist, "sidenotes.js"));
+const digest = createHash("sha256").update(served).digest("hex");
+writeFileSync(join(dist, "sidenotes.js.sha256"), digest + "\n");
+const sn = handoff.contracts.find((c) => c.name === "Sidenotes");
+const guide = readFileSync(join(web, "builders/integrate.txt"), "utf8")
+  .replaceAll("%SN_ADDRESS%", sn.address)
+  .replaceAll("%SN_CHAIN%", String(handoff.chainId));
+if (/%SN_[A-Z]+%/.test(guide)) throw new Error("integrate.txt: unfilled placeholder");
+if (guide.length >= 4000) throw new Error(`integrate.txt is ${guide.length} characters, over 4,000`);
+writeFileSync(join(dist, "integrate.txt"), guide);
+console.log(`sidenotes.js sha-256 ${digest}; integrate.txt ${guide.length} characters`);
+
 const files = [];
 (function walk(d) {
   for (const n of readdirSync(d).sort()) {

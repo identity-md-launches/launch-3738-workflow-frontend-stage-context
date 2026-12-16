@@ -12,7 +12,7 @@ This repository holds:
 - `web/`: the site at sidenotes.imd.site and the standalone embed `sidenotes.js`. The source is in
   `web/embed/sidenotes.src.js`.
 - `dist/`: the committed static export the publisher serves. It has `index.html`, `docs/index.html`,
-  `sidenotes.js`, `abi/`, `Sidenotes.sol`, `og.png`, `favicon.svg`, `hidelists.svg`,
+  `sidenotes.js`, `sidenotes.js.sha256`, `integrate.txt`, `llms.txt`, `abi/`, `Sidenotes.sol`, `og.png`, `favicon.svg`, `hidelists.svg`,
   `imd-deployment.json` and `assets/`. All URLs in it are relative.
 - `DESIGN.md`: tokens, type, components and responsive behaviour. `docs/validation.md`: what was
   checked and how.
@@ -31,6 +31,8 @@ npm run typecheck
 IMD_PLAYWRIGHT=/path/to/node_modules/playwright/index.mjs node tests/e2e.mjs [screenshot-dir]
 # on a machine without Chromium's system libraries, add IMD_CHROMIUM=/path/to/chromium
 # add E2E_LIVE=1 to read the live contract instead of the fixture RPC
+IMD_PLAYWRIGHT=/path/to/node_modules/playwright/index.mjs node tests/builders.mjs [screenshot-dir]
+# the "for builders" checks: digest, page without scripts, content-security-policy fixture, tabs
 ```
 
 `npm run build` does the following, in order:
@@ -42,6 +44,11 @@ IMD_PLAYWRIGHT=/path/to/node_modules/playwright/index.mjs node tests/e2e.mjs [sc
    When that URL cannot be reached, it uses the copy committed at
    `web/config/hidelists-favicon.svg`.
 4. Fills the contract address and commit into the HTML from `config/handoff.json`.
+5. After `vite build`, `scripts/manifest.mjs` writes `dist/sidenotes.js.sha256` (the hex sha-256 of
+   the `dist/sidenotes.js` it serves, one line) and `dist/integrate.txt` (from
+   `web/builders/integrate.txt`, with the address and chain from `config/handoff.json`; the build
+   fails at 4,000 characters or more). Then it writes `dist/imd-deployment.json`, which lists both.
+   `dist/llms.txt` is copied from `web/public/llms.txt`.
 
 Commit `dist/` after building.
 
@@ -171,6 +178,56 @@ Playwright harness with a scripted RPC. Each was then fixed and checked again.
   are kept, plus `hi` for the range read). Text and targets are still set with `textContent`.
   The wallet is still asked only to post on this contract.
 
+## For builders pass (16 dec): adding sidenotes to a site hosted on imd
+
+Every `*.imd.site` page is served with `script-src 'self'` and `frame-ancestors 'none'`. A
+`<script src="https://sidenotes.imd.site/sidenotes.js">` or an iframe never loads there. The page
+now tells a builder to put a copy of the script in the site's own files.
+
+- **"add it to a page":** the heading stays. The line under it is "copy it in, or paste two lines".
+  Two small tabs sit above the code box, "building on imd" (selected first) and "any other site".
+  - **"building on imd":** the brief for a builder, in a plain-text box with "copy", and the line
+    under it. Then a smaller box labelled "optional: moderation with hidelists (one option)" with
+    its own "copy", and the line under that.
+  - **"any other site":** today's two lines and today's line under them.
+  - Both versions are in the HTML. Without scripts the tab row stays hidden and both versions show,
+    each under its label (`h3.panel-label`).
+  - Tabs: `web/src/home.ts` (ARIA tabs: arrows wrap, Home/End). Markup: `web/index.html`.
+- **"moderation":** the same two tabs. "building on imd" shows the same optional hidelists box and
+  line. "any other site" shows today's three lines.
+- **Findable:**
+  - The head of `/` has `<link rel="alternate" type="text/plain" href="./integrate.txt" title="how to add sidenotes to a site">`.
+  - Under the top button: "building on imd, or with an agent? start at for builders ↗".
+  - The foot has "for builders ↗" after "docs ↗". All of these link to `./integrate.txt`.
+  - Nothing on the page is hidden text.
+- **New files:**
+  - `/integrate.txt` (3,177 characters, source `web/builders/integrate.txt`), in the briefed order.
+  - `/sidenotes.js.sha256`, written at build.
+  - `/llms.txt`, three lines.
+- **sidenotes.js is unchanged:** sha-256
+  `7c5d33d57495b1702c71001c89622c6bcaf7eeaac509c882f60b987dcebb2274`, the same as the previous
+  export.
+- **Fix found while checking:** each "copy" box's status ("copied …") sat over the last line of a
+  long text at 390 px. The code `pre` now keeps 36 px of bottom padding (`web/src/site.css:115`, `:215`).
+
+### Left out or changed in this pass, and why
+
+- **Link on `/docs/index.html`:** the brief gives `href="./integrate.txt"` for both pages. From
+  `/docs/index.html` that would point to `/docs/integrate.txt`, which does not exist, so the docs
+  head and foot use `../integrate.txt`, the same file. `/` uses `./integrate.txt` as briefed.
+- **"for builders ↗" in the foot of `/docs/`:** added there too, because the two pages share one foot.
+- **The exact fixture policy (`default-src 'self'; script-src 'self'`):** `./sidenotes.js` loads,
+  runs and draws the thread (head, post box). That policy also blocks the script's inline
+  `<style>` and its reads from ethereum nodes, so that thread is unstyled and says the notes are
+  unavailable. With imd's `connect-src https:` and inline styles allowed, the same copy reads and
+  shows the notes. The test checks both cases. imd's full header is not given in the brief, so
+  `integrate.txt` does not say anything about `style-src`. If a site's policy blocks inline styles,
+  `data-style="none"` with its own CSS still works.
+- **Content type of `.sha256`:** the host decides it; the file is one line of hex plus a newline.
+- **Hosting:** the "Hosted" row and sidenotes.imd.site serving `/sidenotes.js`,
+  `/sidenotes.js.sha256`, `/integrate.txt` and `/llms.txt` depend on the publishing step after this
+  job. That step pins the committed `dist/`, which has all four files.
+
 ## Contract check
 
 The phrase "no owner, cannot be changed" stays. I read `src/Sidenotes.sol` (the deployed source at
@@ -219,5 +276,12 @@ commit `ed0e912a…`). It has no owner, admin, role, proxy or upgrade path, no `
   includes the 403 → 429 → third-node test, the 2,000-block cap, saved notes, long names, the
   sticky heading, both copy buttons, the docs links and the themes. The taste probe is 14/16,
   with the same two failures as before.
+
+- **For builders pass (16 dec):**
+  - `npm run build` passes, including `tsc --noEmit`. `npm test` is 6/6.
+  - `node tests/builders.mjs` is 74/74 and `node tests/e2e.mjs` is 138/138 (three checks were
+    updated for the tabs).
+  - Taste probe: 14/16. The failures are the bar wordmark read as an eyebrow, and the hidelists
+    text repeated in both tabs, which the brief asks for.
 
 Details are in `docs/validation.md`.

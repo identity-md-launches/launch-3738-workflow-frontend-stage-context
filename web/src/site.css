@@ -112,7 +112,7 @@ h2 { font: 600 var(--t-h2)/1.25 var(--sans); letter-spacing: -0.01em; }
 
 /* 6 code */
 .code { position: relative; margin-top: 24px; background: var(--code-bg); color: var(--code-ink); border: 1px solid var(--ink); }
-.code pre { margin: 0; padding: 20px 96px 20px 20px; overflow-x: auto; font: 400 15px/1.7 var(--mono); }
+.code pre { margin: 0; padding: 20px 96px 36px 20px; overflow-x: auto; font: 400 15px/1.7 var(--mono); }
 .code code { font-size: inherit; }
 .code mark { background: var(--accent); color: #0b0b0b; padding: 2px 0; }
 .copy { position: absolute; top: 8px; right: 8px; min-height: 40px; min-width: 64px; padding: 0 12px; font: 600 15px/1 var(--sans); color: #0b0b0b; background: var(--code-ink); border: 1px solid var(--code-ink); cursor: pointer; }
@@ -120,6 +120,32 @@ h2 { font: 600 var(--t-h2)/1.25 var(--sans); letter-spacing: -0.01em; }
 .copied { position: absolute; right: 12px; bottom: 8px; font: 400 var(--t-small)/1.5 var(--mono); color: var(--code-mute); }
 .after { margin-top: 12px; color: var(--mute); }
 #add:focus { outline: none; }
+/* plain-text boxes (the brief for a builder): wrap instead of scrolling */
+.code.text pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.code.small pre { font-size: var(--t-small); }
+.opt-label { margin-top: 24px; margin-bottom: 0; }
+.opt-label + .code { margin-top: 8px; }
+
+/* tabs: "building on imd" / "any other site". Without scripts the tab row stays hidden and both
+   panels show, each under its own label; home.ts turns them into tabs and adds .on. */
+.tabs { margin-top: 24px; }
+.tablist { display: flex; flex-wrap: wrap; }
+.tablist[hidden] { display: none; }
+.tablist [role="tab"] { position: relative; min-height: 44px; padding: 0 16px; font: 400 var(--t-name)/1 var(--sans); color: var(--ink); background: var(--paper); border: 1px solid var(--ink); cursor: pointer; }
+.tablist [role="tab"] + [role="tab"] { margin-left: -1px; }
+.tablist [role="tab"]:hover { background: var(--accent); }
+.tablist [role="tab"][aria-selected="true"] { background: var(--ink); color: var(--paper); font-weight: 600; }
+.tablist [role="tab"]:focus-visible { z-index: 1; outline-offset: 3px; }
+.panel-label { font: 600 var(--t-body)/1.5 var(--sans); }
+.panel + .panel .panel-label { margin-top: 32px; }
+.panel-label + .code { margin-top: 8px; }
+.panel > .mod-label { margin-top: 16px; }
+.tabs.on .panel-label { display: none; }
+.tabs.on .panel-label + .code { margin-top: 0; }
+
+/* a small line under the top button for builders and agents */
+.builders { margin-top: 12px; font: 400 var(--t-small)/1.5 var(--mono); color: var(--mute); }
+.builders a { color: var(--ink); white-space: nowrap; }
 
 /* 7 moderation */
 .mod { margin-top: 24px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--gap); align-items: start; }
@@ -186,7 +212,7 @@ th { font-weight: 600; border-bottom-color: var(--ink); }
   .flow-out li:last-child { padding-bottom: 0; }
   .flow-out p b { display: inline; }
   .flow-out p b::after { content: " "; }
-  .code pre { padding: 56px 16px 16px; font-size: var(--t-small); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .code pre { padding: 56px 16px 36px; font-size: var(--t-small); white-space: pre-wrap; overflow-wrap: anywhere; }
   .foot-in { flex-direction: column; align-items: flex-start; }
 }
 .feed .sn-mark { display: block; flex: none; outline: 1px solid var(--ink); outline-offset: -1px; }

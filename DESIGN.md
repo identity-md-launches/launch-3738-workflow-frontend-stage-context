@@ -92,13 +92,32 @@ The dark column applies to those two cases. Identity-mark cells are always `#0b0
 - **Chips:** name plus a boxed `.kind` label, in one row (`flex-wrap: nowrap`). On narrow screens
   the row scrolls inside `.chips-scroll`, a focusable region named "six kinds of address", so the
   page never scrolls sideways.
-- **Code:** `.code` dark box with a "copy" button and a status. Both boxes have it: "add it to a
-  page" copies the two lines, and the example under "moderation" copies the three lines. The
-  hide-list line is a `<mark>` in the accent.
+- **Code:** `.code` dark box with a "copy" button and a status ("copied the brief", "copied the
+  moderation line", "copied the two lines", "copied the three lines"). The `pre` keeps 36 px of
+  bottom padding so the status never sits on the last line. `.code.text` is a plain-text box (the
+  brief for a builder): `white-space: pre-wrap; overflow-wrap: anywhere`, so it wraps at every
+  width instead of scrolling. `.code.small` sets its text to 12 px (the hidelists line). The
+  hide-list line in the three-line example is a `<mark>` in the accent.
+- **Tabs (`[data-tabs]`, used in "add it to a page" and "moderation"):** two tabs, "building on
+  imd" (selected first) and "any other site". `.tablist` is a row of `role="tab"` buttons, 44 px
+  tall, 15 px sans, 1 px ink borders that overlap by 1 px, square corners. The selected tab is ink
+  with white 600 text, so it joins the dark code box below; hover is the accent. Both panels are in
+  the HTML. Without scripts the tab row keeps its `hidden` attribute (`.tablist[hidden]`) and both
+  panels show, each under its `h3.panel-label` (16 px, 600). `home.ts` adds the roles
+  (`tabpanel`, `aria-labelledby`), roving `tabindex`, ArrowLeft/ArrowRight (wrapping), Home/End,
+  automatic activation, and `.on`, which hides the in-panel labels. The tabs run on their own; the
+  two groups are not linked.
+- **"building on imd" panels:** the brief box, the line "an imd site keeps its own copy of the
+  script. the notes are shared: they live on ethereum.", then the `.opt-label` "optional: moderation
+  with hidelists (one option)" (12 px mono, grey), the smaller hidelists box, and "sidenotes has no
+  moderator. a site may use this, another filter, or none." The moderation section's panel has the
+  same last three parts.
+- **Builder line (`.builders`):** under the top button. 12 px mono grey, with the ink link
+  "for builders ↗" (`./integrate.txt`, kept on one line). Visible to everyone.
 - **Moderation:** text, plus the hidelists card. Its icon is copied from hidelists.imd.site at
   build time into `hidelists.svg`.
 - **Foot:** the contract's short address, "no owner, cannot be changed", "source ↗", "docs ↗"
-  (`./docs/index.html`) and "newest notes ↗" (`./docs/index.html#newest`). Links between the two
+  (`./docs/index.html`), "for builders ↗" (`./integrate.txt`; `../integrate.txt` on `/docs/`) and "newest notes ↗" (`./docs/index.html#newest`). Links between the two
   pages always name `index.html`, because the host lists the files of a bare `./docs/`.
 - **Docs page:** a table of contents, tables (scroll inside `.scroll` at narrow widths), a
   definition list, steps, and the newest-notes feed ("{who} on {thing}" with a kind label, then
@@ -115,7 +134,8 @@ The dark column applies to those two cases. Identity-mark cells are always `#0b0
     three captions.
   - Code wraps at 12 px.
   - The h1 is 32 px, and the foot stacks.
-- **At 390 px:** the h1, lede, "add it to a page" and the start of the live thread fit on the first
-  screen. The note bar stays on one line (checked in `web/tests/e2e.mjs`).
+- **At 390 px:** the h1, lede, "add it to a page", the builder line and the start of the live
+  thread fit on the first screen. The two tabs fit on one row (they may wrap below about 300 px).
+  The brief and hidelists boxes wrap at 12 px with the copy button above the text. The note bar stays on one line (checked in `web/tests/e2e.mjs`).
 - **Focus:** a 2 px ink outline on `:focus-visible`.
 - **Motion:** smooth scrolling is off under `prefers-reduced-motion`.

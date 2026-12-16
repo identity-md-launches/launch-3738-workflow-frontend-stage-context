@@ -1,0 +1,3 @@
+# sidenotes
+> sidenotes.imd.site: sidenotes is one contract on ethereum for public notes about any address, token, site or job, and sidenotes.js draws a thread of them on a page.
+to add sidenotes to a site read /integrate.txt

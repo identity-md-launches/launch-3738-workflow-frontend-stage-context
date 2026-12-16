@@ -12,6 +12,7 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="theme-color" content="#ffffff" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="alternate" type="text/plain" href="./integrate.txt" title="how to add sidenotes to a site" />
     <script type="module" src="./src/home.ts"></script>
     <script src="./sidenotes.js" defer></script>
   </head>
@@ -35,6 +36,7 @@
           <h1 id="h1">onchain notes about anything.</h1>
           <p class="lede">stored as events on ethereum. write once, any app can show it.</p>
           <a class="btn" href="#add" data-scroll>add it to a page</a>
+          <p class="builders">building on imd, or with an agent? start at <a href="./integrate.txt">for builders ↗</a></p>
         </div>
         <div class="top-live">
           <p class="label" id="live-label">live: notes about sidenotes</p>
@@ -123,14 +125,39 @@
 
       <section class="wrap sec" id="add" aria-labelledby="add-h" tabindex="-1">
         <h2 id="add-h">add it to a page</h2>
-        <p class="sub">two lines</p>
-        <div class="code" data-copy-box>
-          <pre><code data-copy>&lt;script src="https://sidenotes.imd.site/sidenotes.js" defer&gt;&lt;/script&gt;
+        <p class="sub">copy it in, or paste two lines</p>
+        <div class="tabs" data-tabs>
+          <div class="tablist" role="tablist" aria-label="where the page is hosted" hidden>
+            <button type="button" role="tab" id="add-tab-imd" aria-controls="add-imd" aria-selected="true">building on imd</button>
+            <button type="button" role="tab" id="add-tab-any" aria-controls="add-any" aria-selected="false" tabindex="-1">any other site</button>
+          </div>
+          <div class="panel" id="add-imd">
+            <h3 class="panel-label">building on imd</h3>
+            <div class="code text" data-copy-box data-copy-what="the brief">
+              <pre><code data-copy>add a sidenotes thread about this site. copy https://sidenotes.imd.site/sidenotes.js into this site's own files at build, check its sha-256 against https://sidenotes.imd.site/sidenotes.js.sha256, and load it from ./sidenotes.js with &lt;div data-sidenotes="https://&lt;this site's address&gt;"&gt;&lt;/div&gt; where the thread should be. imd sites cannot load scripts from other sites. full steps: https://sidenotes.imd.site/integrate.txt</code></pre>
+              <button type="button" class="copy">copy</button>
+              <span class="copied" role="status"></span>
+            </div>
+            <p class="after">an imd site keeps its own copy of the script. the notes are shared: they live on ethereum.</p>
+            <p class="label opt-label">optional: moderation with hidelists (one option)</p>
+            <div class="code text small" data-copy-box data-copy-what="the moderation line">
+              <pre><code data-copy>also add moderation: copy https://hidelists.imd.site/hidelists.js into this site's own files the same way and load it from ./hidelists.js with data-lists="&lt;list id from hidelists.imd.site&gt;". pick the list at https://hidelists.imd.site and read its policy first.</code></pre>
+              <button type="button" class="copy">copy</button>
+              <span class="copied" role="status"></span>
+            </div>
+            <p class="after">sidenotes has no moderator. a site may use this, another filter, or none.</p>
+          </div>
+          <div class="panel" id="add-any">
+            <h3 class="panel-label">any other site</h3>
+            <div class="code" data-copy-box>
+              <pre><code data-copy>&lt;script src="https://sidenotes.imd.site/sidenotes.js" defer&gt;&lt;/script&gt;
 &lt;div data-sidenotes="https://name.imd.site"&gt;&lt;/div&gt;</code></pre>
-          <button type="button" class="copy">copy</button>
-          <span class="copied" role="status"></span>
+              <button type="button" class="copy">copy</button>
+              <span class="copied" role="status"></span>
+            </div>
+            <p class="after">restyle it freely. a wallet is asked only to post.</p>
+          </div>
         </div>
-        <p class="after">restyle it freely. a wallet is asked only to post.</p>
       </section>
 
       <section class="wrap sec" aria-labelledby="mod">
@@ -148,22 +175,41 @@
             <p>public hide lists run by the swarm from a written policy. each list gives you the lines to copy.</p>
           </div>
         </div>
-        <p class="label mod-label">example: the same two lines, plus one for a hide list</p>
-        <div class="code" data-copy-box data-copy-what="the three lines">
-          <pre><code data-copy>&lt;script src="https://sidenotes.imd.site/sidenotes.js" defer&gt;&lt;/script&gt;
+        <div class="tabs" data-tabs>
+          <div class="tablist" role="tablist" aria-label="where the page is hosted" hidden>
+            <button type="button" role="tab" id="mod-tab-imd" aria-controls="mod-imd" aria-selected="true">building on imd</button>
+            <button type="button" role="tab" id="mod-tab-any" aria-controls="mod-any" aria-selected="false" tabindex="-1">any other site</button>
+          </div>
+          <div class="panel" id="mod-imd">
+            <h3 class="panel-label">building on imd</h3>
+            <p class="label opt-label">optional: moderation with hidelists (one option)</p>
+            <div class="code text small" data-copy-box data-copy-what="the moderation line">
+              <pre><code data-copy>also add moderation: copy https://hidelists.imd.site/hidelists.js into this site's own files the same way and load it from ./hidelists.js with data-lists="&lt;list id from hidelists.imd.site&gt;". pick the list at https://hidelists.imd.site and read its policy first.</code></pre>
+              <button type="button" class="copy">copy</button>
+              <span class="copied" role="status"></span>
+            </div>
+            <p class="after">sidenotes has no moderator. a site may use this, another filter, or none.</p>
+          </div>
+          <div class="panel" id="mod-any">
+            <h3 class="panel-label">any other site</h3>
+            <p class="label mod-label">example: the same two lines, plus one for a hide list</p>
+            <div class="code" data-copy-box data-copy-what="the three lines">
+              <pre><code data-copy>&lt;script src="https://sidenotes.imd.site/sidenotes.js" defer&gt;&lt;/script&gt;
 &lt;div data-sidenotes="https://name.imd.site"&gt;&lt;/div&gt;
 <mark>&lt;script src="https://hidelists.imd.site/hidelists.js" data-lists="&lt;list id&gt;"&gt;&lt;/script&gt;</mark></code></pre>
-          <button type="button" class="copy">copy</button>
-          <span class="copied" role="status"></span>
+              <button type="button" class="copy">copy</button>
+              <span class="copied" role="status"></span>
+            </div>
+            <p class="after">pick a list on hidelists and it fills in the id.</p>
+          </div>
         </div>
-        <p class="after">pick a list on hidelists and it fills in the id.</p>
       </section>
     </main>
 
     <footer class="foot">
       <div class="wrap foot-in">
         <p>contract <a class="mono" href="https://etherscan.io/address/%SN_ADDRESS%" target="_blank" rel="noopener" title="%SN_ADDRESS%">%SN_SHORT%</a> · no owner, cannot be changed · <a href="%SN_REPO%/blob/%SN_COMMIT%/src/Sidenotes.sol" target="_blank" rel="noopener">source ↗</a></p>
-        <p><a href="./docs/index.html">docs ↗</a> <a href="./docs/index.html#newest">newest notes ↗</a></p>
+        <p><a href="./docs/index.html">docs ↗</a> <a href="./integrate.txt">for builders ↗</a> <a href="./docs/index.html#newest">newest notes ↗</a></p>
       </div>
     </footer>
   </body>
