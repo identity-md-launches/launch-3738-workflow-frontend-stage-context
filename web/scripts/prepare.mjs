@@ -27,15 +27,22 @@ writeFileSync(join(web, "public/Sidenotes.sol"), readFileSync(join(root, "src/Si
 
 // The embed is one dependency-free file, so it carries its own copy of the address, chain and
 // public RPCs, generated here from the same handoff and network files the site loads at runtime.
+// Node order: the history nodes in config/rpc.json first, then network.json's public RPCs, which
+// sidenotes.js asks only about recent blocks.
+const rpc = JSON.parse(readFileSync(join(web, "config/rpc.json"), "utf8"));
+if (rpc.chainId !== handoff.chainId) throw new Error("rpc.json chainId differs from handoff");
 const embedConfig = {
   address: sidenotes.address,
   chainId: handoff.chainId,
-  rpcUrls: net.network.rpcUrls,
+  fromBlock: sidenotes.blockNumber,
+  rpcUrls: [...rpc.history, ...net.network.rpcUrls.filter((u) => !rpc.history.includes(u))],
+  recentOnly: net.network.rpcUrls.filter((u) => !rpc.history.includes(u)),
   explorer: net.network.explorer,
   addChain: net.walletAddChain,
   priceFeed: (({ address, description, decimals, chainId }) => (chainId === handoff.chainId ? { address, description, decimals } : null))(
     JSON.parse(readFileSync(join(web, "config/price-feed.json"), "utf8"))),
   ens: ((e) => (e.chainId === handoff.chainId ? e.registry : null))(JSON.parse(readFileSync(join(web, "config/ens.json"), "utf8"))),
+  ensUniversal: ((e) => (e.chainId === handoff.chainId ? e.universalResolver : null))(JSON.parse(readFileSync(join(web, "config/ens.json"), "utf8"))),
 };
 const src = readFileSync(join(web, "embed/sidenotes.src.js"), "utf8");
 const marker = /\/\*@CONFIG\*\/[\s\S]*?\/\*@END\*\//;

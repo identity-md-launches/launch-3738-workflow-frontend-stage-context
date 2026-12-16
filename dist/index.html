@@ -10,13 +10,12 @@
     <meta property="og:type" content="website" />
     <meta property="og:image" content="https://sidenotes.imd.site/og.png" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0b0b0b" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#ffffff" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <script src="./sidenotes.js" defer></script>
-    <script type="module" crossorigin src="./assets/main-niL_eXot.js"></script>
-    <link rel="modulepreload" crossorigin href="./assets/ready-DaU3egcM.js">
-    <link rel="stylesheet" crossorigin href="./assets/ready-Cof4OR7y.css">
+    <script type="module" crossorigin src="./assets/main-3NZjLrsy.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/ready-CIOaDyoU.js">
+    <link rel="stylesheet" crossorigin href="./assets/ready-Sn6y4mMv.css">
   </head>
   <body>
     <a class="skip" href="#main">skip to content</a>
@@ -47,9 +46,9 @@
             data-sidenotes="eip155:1:0x6225e2eacdf209fa4c28c14e645135176b805898"
             data-name="sidenotes"
             data-limit="2"
-            data-theme="auto"
+            data-theme="light"
           ><p class="sn-wait">reading notes from ethereum…</p></div>
-          <noscript><p class="note">the live thread needs javascript. the notes are public events on the contract; <a href="./docs/#read">read them without the script</a>.</p></noscript>
+          <noscript><p class="note">the live thread needs javascript. the notes are public events on the contract; <a href="./docs/index.html#read">read them without the script</a>.</p></noscript>
         </div>
       </section>
 
@@ -152,10 +151,12 @@
           </div>
         </div>
         <p class="label mod-label">example: the same two lines, plus one for a hide list</p>
-        <div class="code">
-          <pre><code>&lt;script src="https://sidenotes.imd.site/sidenotes.js" defer&gt;&lt;/script&gt;
+        <div class="code" data-copy-box data-copy-what="the three lines">
+          <pre><code data-copy>&lt;script src="https://sidenotes.imd.site/sidenotes.js" defer&gt;&lt;/script&gt;
 &lt;div data-sidenotes="https://name.imd.site"&gt;&lt;/div&gt;
 <mark>&lt;script src="https://hidelists.imd.site/hidelists.js" data-lists="&lt;list id&gt;"&gt;&lt;/script&gt;</mark></code></pre>
+          <button type="button" class="copy">copy</button>
+          <span class="copied" role="status"></span>
         </div>
         <p class="after">pick a list on hidelists and it fills in the id.</p>
       </section>
@@ -164,7 +165,7 @@
     <footer class="foot">
       <div class="wrap foot-in">
         <p>contract <a class="mono" href="https://etherscan.io/address/0x6225e2eacdf209fa4c28c14e645135176b805898" target="_blank" rel="noopener" title="0x6225e2eacdf209fa4c28c14e645135176b805898">0x6225…5898</a> · no owner, cannot be changed · <a href="https://github.com/identity-md-launches/launch-3737-workflow-contract-stage-context/blob/ed0e912ab26ecf1e1ef9d6695e7958cbc0734e2e/src/Sidenotes.sol" target="_blank" rel="noopener">source ↗</a></p>
-        <p><a href="./docs/">docs ↗</a> <a href="./docs/#newest">newest notes ↗</a></p>
+        <p><a href="./docs/index.html">docs ↗</a> <a href="./docs/index.html#newest">newest notes ↗</a></p>
       </div>
     </footer>
   </body>

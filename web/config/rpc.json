@@ -1,0 +1,5 @@
+{
+  "comment": "Ethereum mainnet nodes that answer eth_getLogs over old blocks from a browser (measured 16 dec 2026: 2,000-block range, all logs). sidenotes.js asks them first, in this order; the RPCs in network.json follow, asked only about recent blocks.",
+  "chainId": 1,
+  "history": ["https://rpc.mevblocker.io", "https://rpc.flashbots.net"]
+}

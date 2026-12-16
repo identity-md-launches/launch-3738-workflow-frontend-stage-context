@@ -29,6 +29,7 @@ npm test               # unit tests (embed ABI code vs viem, kinds, cost wording
 npm run typecheck
 # browser checks (Playwright is not a dependency; install it anywhere outside the repo):
 IMD_PLAYWRIGHT=/path/to/node_modules/playwright/index.mjs node tests/e2e.mjs [screenshot-dir]
+# on a machine without Chromium's system libraries, add IMD_CHROMIUM=/path/to/chromium
 # add E2E_LIVE=1 to read the live contract instead of the fixture RPC
 ```
 
@@ -125,6 +126,51 @@ Playwright harness with a scripted RPC. Each was then fixed and checked again.
 - **Docs "show older notes ↓" at the end of history:** `.btn`'s `display` overrode `[hidden]`.
   `.btn[hidden] { display: none; }` hides it.
 
+## Fix pass (16 dec): nodes, docs links, long names, light by default
+
+- **Nodes (sidenotes.js, `rpcCall`, `readBack`):**
+  - Reads go to `https://rpc.mevblocker.io` first and `https://rpc.flashbots.net` second
+    (`web/config/rpc.json`). publicnode and drpc (`network.json`) follow, and they are asked only
+    about recent blocks: `"latest"`, or within 100 blocks of the head. The head is read with
+    `eth_blockNumber` and kept for 30 s.
+  - A 403, a 429, a 400 (such as drpc's range limit), a json error, a network failure or 8 s
+    without an answer moves that call to the next node at once. A 403 skips that node for that
+    method. A 429 puts the node last for 10 s.
+  - Log reads cover at most 2,000 blocks. A thread or the cost walk reads one range back from a
+    block known to hold a note, then follows the earliest note's `prevBlock` (`prevGlobalBlock`
+    for all notes). A range never goes below the contract's first block, 26631398. If a range
+    fails everywhere, that one block is read with the receipts fallback.
+  - ENS names, the cost line and the docs feed use the same order. `data-rpc` on a div still
+    replaces the list for that thread.
+- **Saved notes:** each thread saves what it has read in `sessionStorage`. The key is
+  `sidenotes:{chain}:{contract}:{target}` and the value holds the notes, the block range read and
+  block times. When storage is blocked, an in-memory copy is used. On the next visit the saved
+  notes show at once, and only blocks above the newest one read are asked for. A saved note is
+  never read again.
+- **ENS names:** this fixes `0xb9aa…421d` staying as is. That address's primary name,
+  `pegzeus.eth`, is not on the registry's `addr.reverse` node, so the old path found nothing on
+  any node. sidenotes.js now asks the ENS universal resolver first
+  (`reverse(bytes,uint256)` at `0xeeeeeeee14d718c2b47d9923deab1335e144eeee`, the address viem
+  ships for mainnet, kept in `web/config/ens.json`). That resolver checks that the name resolves
+  back to the address. When it gives nothing, the old registry path still runs.
+- **Docs links:** "docs ↗" and "newest notes ↗" go to `./docs/index.html` and
+  `./docs/index.html#newest`. The docs page links back to `../index.html` and `../index.html#add`,
+  and its own foot to `./index.html` and `./index.html#newest`. The noscript link is
+  `./docs/index.html#read`.
+- **Long names:** `.sn-name` drops `white-space: nowrap`, `overflow: hidden` and
+  `text-overflow: ellipsis` for `overflow-wrap: anywhere`, and keeps `min-width: 0`.
+- **Light by default:** the `prefers-color-scheme` rules are gone from `web/src/site.css`, on `/`
+  and on `/docs/`, and so is the dark `theme-color`. The top thread is `data-theme="light"`. In
+  sidenotes.js a div with no `data-theme` is light, `dark` is dark, and `auto` follows the system.
+- **Sticky heading:** in the two-column layout (900 px and wider, checked at 1280), the heading,
+  line and button stay 24 px from the top while an opened thread scrolls past. At 390 px the
+  layout is one column, so nothing is pinned.
+- **Copy under "moderation":** the example box has the same "copy" button. It copies the three
+  lines and says "copied the three lines".
+- **Not changed:** `element.__sidenotes` (the same instance; `notes`, `render()` and `paging`
+  are kept, plus `hi` for the range read). Text and targets are still set with `textContent`.
+  The wallet is still asked only to post on this contract.
+
 ## Contract check
 
 The phrase "no owner, cannot be changed" stays. I read `src/Sidenotes.sol` (the deployed source at
@@ -138,17 +184,20 @@ commit `ed0e912a…`). It has no owner, admin, role, proxy or upgrade path, no `
 - **Old dependencies:** `web/package.json` still lists React, wagmi, viem and the Coinbase SDK.
   Manifests were out of scope for this job. Only viem is still used, in the unit tests; the
   others are no longer imported and are not in the export.
-- **ENS registry address:** `0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e` is the one address used
-  that is not in `deployment.json`. It is needed for "names only from ens" and is kept in
+- **ENS addresses:** the registry `0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e` and the universal
+  resolver `0xeeeeeeee14d718c2b47d9923deab1335e144eeee` are the addresses used that are not in
+  `deployment.json`. They are needed for "names only from ens" and are kept in
   `web/config/ens.json`. The Chainlink feed in `web/config/price-feed.json` was already there.
-- **Public RPCs:** both RPCs in `network.json` limit history reads. publicnode refuses older logs
-  without a token. drpc allows only single-block ranges and rate-limits quickly. A thread with a
-  long history can load slowly or show "unable to read notes" until the limit clears. `data-rpc`
-  can point a site at another RPC.
-- **Live data:** the browser checks run against fixture RPCs. In this revision the taste probe's
-  390 px screenshot, taken against the live RPCs, showed the live thread with real notes and
-  "recent notes cost 4 to 24 cents · public forever". Live ENS names were not verified. See
-  `docs/validation.md`.
+- **Nodes:** mevblocker and flashbots are not in `network.json`. They come from the brief and
+  are kept in `web/config/rpc.json`. flashbots answers `eth_call` with 403 ("rpc method is not
+  whitelisted"), so names and the cost line skip it for that method. If both history nodes fail,
+  older blocks have no fallback: publicnode and drpc are asked only about recent blocks, as
+  briefed. The thread then shows "retry older notes ↓".
+- **Cost line timing:** in two live runs from this machine it filled in 2.5 s and 9.8 s after
+  load. It needs up to 10 receipts plus the price feed, at 2 requests in flight.
+- **Live data:** the browser checks run against fixture RPCs. A separate scratch run against the
+  live nodes on 16 dec showed the live thread in 0.5 to 0.9 s, the name `pegzeus.eth`, and
+  "recent notes cost 4 to 25 cents · public forever". See `docs/validation.md`.
 - **Hosting:** the "Hosted" row and sidenotes.imd.site serving `/sidenotes.js` depend on the
   publishing step after this job. It pins the committed `dist/`.
 
@@ -164,5 +213,11 @@ commit `ed0e912a…`). It has no owner, admin, role, proxy or upgrade path, no `
   this one (5/5). `tests/e2e.mjs` is still 106/106.
 - **Taste probe:** 14/16. The two failures, the bar wordmark read as an eyebrow and the repeated
   "add it to a page" and snippet, are both required by the brief.
+
+- **Fix pass (16 dec):** `npm run build` passes, including `tsc --noEmit`. `npm test` is 6/6.
+  `node tests/e2e.mjs` is 138/138 (fixture nodes; 1280 and 390, system light and dark). It
+  includes the 403 → 429 → third-node test, the 2,000-block cap, saved notes, long names, the
+  sticky heading, both copy buttons, the docs links and the themes. The taste probe is 14/16,
+  with the same two failures as before.
 
 Details are in `docs/validation.md`.

@@ -1,5 +1,6 @@
 {
-  "comment": "ENS registry on Ethereum mainnet. sidenotes.js reads an author's reverse record through it and shows the name only when the name resolves back to the same address. Names come only from ENS.",
+  "comment": "ENS on Ethereum mainnet. sidenotes.js asks the universal resolver's reverse(bytes,uint256) for an author's primary name (it checks that the name resolves back to the same address); when that gives nothing it reads the reverse record through the registry and checks it forward. Names come only from ENS. The universal resolver address is the one viem ships for mainnet (chains/definitions/mainnet.js).",
   "chainId": 1,
-  "registry": "0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e"
+  "registry": "0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e",
+  "universalResolver": "0xeeeeeeee14d718c2b47d9923deab1335e144eeee"
 }

@@ -10,8 +10,7 @@
     <meta property="og:type" content="website" />
     <meta property="og:image" content="https://sidenotes.imd.site/og.png" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0b0b0b" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#ffffff" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <script type="module" src="./src/home.ts"></script>
     <script src="./sidenotes.js" defer></script>
@@ -45,9 +44,9 @@
             data-sidenotes="eip155:%SN_CHAIN%:%SN_ADDRESS%"
             data-name="sidenotes"
             data-limit="2"
-            data-theme="auto"
+            data-theme="light"
           ><p class="sn-wait">reading notes from ethereum…</p></div>
-          <noscript><p class="note">the live thread needs javascript. the notes are public events on the contract; <a href="./docs/#read">read them without the script</a>.</p></noscript>
+          <noscript><p class="note">the live thread needs javascript. the notes are public events on the contract; <a href="./docs/index.html#read">read them without the script</a>.</p></noscript>
         </div>
       </section>
 
@@ -150,10 +149,12 @@
           </div>
         </div>
         <p class="label mod-label">example: the same two lines, plus one for a hide list</p>
-        <div class="code">
-          <pre><code>&lt;script src="https://sidenotes.imd.site/sidenotes.js" defer&gt;&lt;/script&gt;
+        <div class="code" data-copy-box data-copy-what="the three lines">
+          <pre><code data-copy>&lt;script src="https://sidenotes.imd.site/sidenotes.js" defer&gt;&lt;/script&gt;
 &lt;div data-sidenotes="https://name.imd.site"&gt;&lt;/div&gt;
 <mark>&lt;script src="https://hidelists.imd.site/hidelists.js" data-lists="&lt;list id&gt;"&gt;&lt;/script&gt;</mark></code></pre>
+          <button type="button" class="copy">copy</button>
+          <span class="copied" role="status"></span>
         </div>
         <p class="after">pick a list on hidelists and it fills in the id.</p>
       </section>
@@ -162,7 +163,7 @@
     <footer class="foot">
       <div class="wrap foot-in">
         <p>contract <a class="mono" href="https://etherscan.io/address/%SN_ADDRESS%" target="_blank" rel="noopener" title="%SN_ADDRESS%">%SN_SHORT%</a> · no owner, cannot be changed · <a href="%SN_REPO%/blob/%SN_COMMIT%/src/Sidenotes.sol" target="_blank" rel="noopener">source ↗</a></p>
-        <p><a href="./docs/">docs ↗</a> <a href="./docs/#newest">newest notes ↗</a></p>
+        <p><a href="./docs/index.html">docs ↗</a> <a href="./docs/index.html#newest">newest notes ↗</a></p>
       </div>
     </footer>
   </body>

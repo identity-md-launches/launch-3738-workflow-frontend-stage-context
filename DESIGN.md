@@ -5,7 +5,7 @@ Minimal, lowercase, white paper with 1 px ink rules and square corners. Taken fr
 
 ## Colour tokens
 
-| token | page (`:root`) | thread (`.sn-s`, overridable) | light | dark |
+| token | page (`:root`) | thread (`.sn-s`, overridable) | light (default) | dark (thread only) |
 | --- | --- | --- | --- | --- |
 | paper | `--paper` | `--sn-paper` → `--_p` | `#ffffff` | `#0b0b0b` |
 | ink | `--ink` | `--sn-ink` → `--_i` | `#0b0b0b` | `#f4f4f2` |
@@ -14,11 +14,14 @@ Minimal, lowercase, white paper with 1 px ink rules and square corners. Taken fr
 | accent (identity marks, highlights) | `--accent` | `--sn-accent` → `--_a` | `#bfe3ff` | `#bfe3ff` |
 | border (boxes) | ink | `--sn-border` → `--_b` | ink | ink |
 | radius | 0 | `--sn-radius` → `--_r` | `0` | `0` |
-| code box | `--code-bg` / `--code-ink` | none | `#0b0b0b` / `#f4f4f2` | `#1a1a18` / `#f4f4f2` |
+| code box | `--code-bg` / `--code-ink` | none | `#0b0b0b` / `#f4f4f2` | n/a |
 | error | none | `--_e` on `.sn-err`, `.sn-over` | `#b3261e` | `#ff7f72` |
 
-The page follows `prefers-color-scheme`. Its live thread uses `data-theme="auto"`. The script on
-its own defaults to light. Identity-mark cells are always `#0b0b0b` on the accent, in both themes.
+The page is always light: white paper and ink text for every visitor, on `/` and on `/docs/`.
+`site.css` has no `prefers-color-scheme` rules, and there is one `theme-color` (`#ffffff`). Its live
+thread uses `data-theme="light"`. In sidenotes.js a div with no `data-theme` is light. It is dark
+only with `data-theme="dark"`, and it follows the visitor's system only with `data-theme="auto"`.
+The dark column applies to those two cases. Identity-mark cells are always `#0b0b0b` on the accent.
 
 ## Typography
 
@@ -72,26 +75,31 @@ its own defaults to light. Identity-mark cells are always `#0b0b0b` on the accen
 - **Pending actions:** a like, hide or reply waiting on the wallet or the chain keeps its control
   disabled across redraws (per note and action) until it ends.
 - **Foot:** "public · stored on ethereum" and "sidenotes ↗".
-- **Options:** `data-theme`, `data-accent`, `data-font="inherit"`, `data-style="none"` (no
+- **Names:** `.sn-name` is mono 600 15 px with `overflow-wrap: anywhere` and `min-width: 0`.
+  A long ENS name wraps onto further lines and keeps its end; it is never cut with "…".
+- **Options:** `data-theme` (light when absent), `data-accent`, `data-font="inherit"`, `data-style="none"` (no
   stylesheet, class names only, SVGs keep presentation attributes), `data-limit`, `data-rpc`.
 
 **Page:**
 
 - **Bar:** mark and "sidenotes" on the left; "add it" and "contract ↗" on the right.
 - **Top:** a two-column grid (h1, lede, black `.btn`, and the live thread). It becomes one column
-  below 900 px.
+  below 900 px. In the two-column layout `.top-text` is `position: sticky; top: 24px`, so the
+  heading and button stay near the top of the viewport while an opened thread scrolls past.
 - **Boxes:** two `.box` panels (1 px ink border).
 - **Flow drawing:** `figure.flow`, marked "example". One note card, an SVG of three arrows, and
   three equal-height `.card`s with an accent `.hl` row. Captions sit directly under each card.
 - **Chips:** name plus a boxed `.kind` label, in one row (`flex-wrap: nowrap`). On narrow screens
   the row scrolls inside `.chips-scroll`, a focusable region named "six kinds of address", so the
   page never scrolls sideways.
-- **Code:** `.code` dark box with a "copy" button and a status. The hide-list line is a `<mark>` in
-  the accent.
+- **Code:** `.code` dark box with a "copy" button and a status. Both boxes have it: "add it to a
+  page" copies the two lines, and the example under "moderation" copies the three lines. The
+  hide-list line is a `<mark>` in the accent.
 - **Moderation:** text, plus the hidelists card. Its icon is copied from hidelists.imd.site at
   build time into `hidelists.svg`.
-- **Foot:** the contract's short address, "no owner, cannot be changed", "source ↗", "docs ↗",
-  "newest notes ↗".
+- **Foot:** the contract's short address, "no owner, cannot be changed", "source ↗", "docs ↗"
+  (`./docs/index.html`) and "newest notes ↗" (`./docs/index.html#newest`). Links between the two
+  pages always name `index.html`, because the host lists the files of a bare `./docs/`.
 - **Docs page:** a table of contents, tables (scroll inside `.scroll` at narrow widths), a
   definition list, steps, and the newest-notes feed ("{who} on {thing}" with a kind label, then
   the text). The name and target spans in `.feed-who` have `min-width: 0` and
@@ -100,8 +108,8 @@ its own defaults to light. Identity-mark cells are always `#0b0b0b` on the accen
 
 ## Responsive behaviour
 
-- **≥900 px:** the top section has two columns.
-- **720–899 px:** one column at the top; moderation becomes one column.
+- **≥900 px (checked at 1280):** the top section has two columns. The left column is sticky.
+- **720–899 px:** one column at the top, with no sticky heading; moderation becomes one column.
 - **≤719 px:**
   - The two boxes stack. The flow drawing drops its arrows and cards and becomes a short list of
     three captions.

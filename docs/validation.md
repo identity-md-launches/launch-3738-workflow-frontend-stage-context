@@ -163,3 +163,84 @@ through the public RPCs.
 - **No real wallet transaction:** nothing was signed or sent.
 - **Hosting:** the "Hosted" row and sidenotes.imd.site serving `/sidenotes.js` come from the
   publishing step after this job. This job commits `dist/` only.
+
+## Fix pass (16 dec 2026)
+
+### Commands and results
+
+- `cd web && npm ci && npm run build`: passes (ABI hash check, `tsc --noEmit`, vite build,
+  manifest with 16 assets).
+- `npm test`: 6/6.
+- `node tests/e2e.mjs test/scratch/shots`: **138/138**, against the fixture nodes in
+  `tests/fake-rpc.mjs`. The fixture now uses mainnet-sized blocks (head 26640110) and ENS answers
+  for two authors: one through the universal resolver, and one long name through the registry path.
+  This machine lacks Playwright Chromium's system libraries (`libglib-2.0` and others) and cannot
+  install them, so the run used Playwright 1.x with the `@sparticuz/chromium` build, both in
+  `/tmp` (`IMD_CHROMIUM`, `LD_LIBRARY_PATH`, `FONTCONFIG_FILE`). Checks added in this pass:
+  - `failover-390-dark` and `failover-1280-light`: mevblocker answers 403 and flashbots 429.
+    The thread ("4 about sidenotes", 3.8 to 3.9 s after navigation), both ENS names and "recent
+    notes cost 9 to 54 cents · public forever" still appear, from publicnode. The request log
+    shows `rpc.mevblocker.io:403 rpc.flashbots.net:429 ethereum-rpc.publicnode.com:200`.
+  - With every node answering: all requests go to mevblocker, and the widest `eth_getLogs` is
+    2,000 blocks.
+  - The thread's notes are saved under
+    `sidenotes:1:0x6225…5898:eip155:1:0x6225…5898`. After a reload the notes show at once, and
+    the thread makes 0 target log reads (1 on the first visit).
+  - At 390: a 66-character ENS name shows whole (`text-overflow: clip`, `overflow-wrap:
+    anywhere`, right edge at 307 px), with no horizontal overflow.
+  - At 1280, after "all 4 notes ↓": `.top-text` is sticky at `top: 24px` with the page scrolled
+    300 px. At 390 it is `static`.
+  - Two copy buttons. The moderation one puts three lines on the clipboard.
+  - Links: the home page links to `./docs/index.html` and `./docs/index.html#newest`. The docs
+    page links to `../index.html`, `../index.html#add`, `./index.html` and
+    `./index.html#newest`.
+  - Home at 1280 and 390, with the system light and dark: body `rgb(255,255,255)` with ink
+    `rgb(11,11,11)`, and the thread is `data-theme="light"` and white. In the fixture page with
+    the system dark, a div with no `data-theme` is white, and `auto` and `dark` are
+    `rgb(11,11,11)`.
+- **Live nodes** (`test/scratch/live.mjs`, not committed, real network, 390 dark and 1280 light):
+  - The thread "3 about sidenotes" shows 0.5 to 0.9 s after navigation.
+  - Names read `pegzeus.eth`.
+  - The cost line "recent notes cost 4 to 25 cents · public forever" filled in at 2.5 s and at
+    9.8 s.
+  - The docs feed showed 7 rows in 1.2 s.
+  - Log ranges were 1,594, 2,000 and 1,617 blocks.
+  - Before the ENS change the same run showed `0xb9aa…421d`. The registry's `addr.reverse` node
+    for that address has no resolver, and the universal resolver's `reverse()` returns
+    `pegzeus.eth` on mevblocker.
+  - flashbots answers `eth_call` with 403 "rpc method is not whitelisted".
+
+### Better Interface review of the changed parts (six domains, static reading plus the checks above)
+
+- **Accessibility:** the new copy button is a real `<button>` with a `role="status"` line
+  (`web/index.html`, moderation box). The sticky column keeps DOM order. Long names wrap instead
+  of hiding text, so the full name is read and seen. Nothing needed fixing.
+- **Layout:** the sticky left column is limited to the two-column layout
+  (`web/src/site.css`, `@media (min-width: 900px)`). There is no overflow at 390 with the long
+  name.
+- **Writing:** the copy status names what was copied ("copied the three lines"). No "we", "our"
+  or "us" (checked by e2e).
+- **Typography:** no new sizes. The probe still finds 5 sizes per width.
+- **Colors:** one light palette for the page. The dark tokens stay only for `data-theme="dark"`
+  and `"auto"` threads. The probe's contrast check passes.
+- **UI:** links between the pages name their files, so no host file listing is shown.
+- **Not performed:** contrast ratios and screenshots were not inspected beyond the probe and the
+  e2e assertions.
+
+### Taste probe (`node .imd/reads/skills/design-critic/scripts/taste.mjs --out test/scratch/taste`)
+
+**14/16.** Passed: render, layout, targets, contrast, casing, tracking, type sizes, type faces,
+glyphs, slogans, copy budget, chrome, motion and share. Failed:
+
+- **eyebrows:** the bar's "sidenotes" wordmark is read as a kicker above the h1.
+- **repetition:** "add it to a page" and the snippet's two lines appear twice. The brief's
+  moderation example repeats them.
+
+Both were present before this pass and were not listed for change, so they stay. The 390
+first-screen screenshot shows the h1, the lede, "add it to a page" and the start of the live
+thread.
+
+### Not done here
+
+- The "Hosted" row and sidenotes.imd.site serving `/sidenotes.js` come from the publishing step
+  after this job. It pins the committed `dist/`. Nothing was published from this machine.

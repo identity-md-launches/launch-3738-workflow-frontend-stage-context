@@ -1,15 +1,17 @@
 /*! sidenotes.js 2.0 - one file, no dependencies, no fonts loaded.
  * <script src="https://sidenotes.imd.site/sidenotes.js" defer></script>
  * <div data-sidenotes="{target}"></div>
- * Reads the Sidenotes contract through a public RPC (data-rpc on the div picks another) and shows the
- * notes about that target as plain text. A wallet is asked only to post, reply, like or hide.
- * Options on the div: data-name, data-theme="light|dark|auto", data-accent, data-font="inherit",
+ * Reads the Sidenotes contract through public Ethereum nodes (data-rpc on the div picks another) and shows
+ * the notes about that target as plain text. Notes already read are kept for the tab (sessionStorage).
+ * A wallet is asked only to post, reply, like or hide.
+ * Options on the div: data-name, data-theme="light|dark|auto" (light when absent; auto follows the
+ * visitor's system), data-accent, data-font="inherit",
  * data-style="none", data-limit="2". CSS variables: --sn-paper, --sn-ink, --sn-mute, --sn-line,
  * --sn-accent, --sn-border, --sn-radius.
  */
 (function () {
   "use strict";
-  var CONFIG = {"address":"0x6225e2eacdf209fa4c28c14e645135176b805898","chainId":1,"rpcUrls":["https://ethereum-rpc.publicnode.com","https://eth.drpc.org"],"explorer":"https://etherscan.io","addChain":{"chainId":"0x1","chainName":"Ethereum","rpcUrls":["https://ethereum-rpc.publicnode.com","https://eth.drpc.org"],"nativeCurrency":{"name":"Ether","symbol":"ETH","decimals":18},"blockExplorerUrls":["https://etherscan.io"]},"priceFeed":{"address":"0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419","description":"ETH / USD","decimals":8},"ens":"0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e"};
+  var CONFIG = {"address":"0x6225e2eacdf209fa4c28c14e645135176b805898","chainId":1,"fromBlock":26631398,"rpcUrls":["https://rpc.mevblocker.io","https://rpc.flashbots.net","https://ethereum-rpc.publicnode.com","https://eth.drpc.org"],"recentOnly":["https://ethereum-rpc.publicnode.com","https://eth.drpc.org"],"explorer":"https://etherscan.io","addChain":{"chainId":"0x1","chainName":"Ethereum","rpcUrls":["https://ethereum-rpc.publicnode.com","https://eth.drpc.org"],"nativeCurrency":{"name":"Ether","symbol":"ETH","decimals":18},"blockExplorerUrls":["https://etherscan.io"]},"priceFeed":{"address":"0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419","description":"ETH / USD","decimals":8},"ens":"0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e","ensUniversal":"0xeeeeeeee14d718c2b47d9923deab1335e144eeee"};
   var PAGE = 20; // notes read per "show older notes"
   var MAX_BYTES = 4000;
 
@@ -78,55 +80,104 @@
   function decodeStr(hex) { var d = (hex || "").replace(/^0x/, ""); return d.length < 128 ? "" : strAt(d, parseInt(d.substr(0, 64), 16)); }
   var ZERO = "0x" + word(0);
 
-  // ---- RPC: at most 2 requests in flight per page; a node that refuses a method (403, "archive") is
-  // skipped for that method; a rate limit (429) or a network error is retried after a pause. ----
-  var skip = {}, active = 0, queue = [];
+  // ---- RPC: at most 2 requests in flight per page. Nodes are asked in order (CONFIG.rpcUrls: the history
+  // nodes first, then the public fallbacks). A 403, a 429, a 400 (such as a range limit), a json error, a
+  // network failure or 8 s without an answer moves the call to the next node at once. A node that refuses a
+  // method (403, "archive") is skipped for that method; a node that answered 429 is asked last for 10 s.
+  // The nodes in CONFIG.recentOnly are asked only about recent blocks ("latest", or within 100 blocks of the
+  // head). When every node failed for a passing reason (429, 5xx, network), the call is tried again twice. ----
+  var skip = {}, cool = {}, active = 0, queue = [];
   function slot() { return new Promise(function (res) { if (active < 2) { active++; res(); } else queue.push(res); }); }
   function release() { var n = queue.shift(); if (n) n(); else active--; }
   function pause(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
-  // quick: try each node once, with no pause and no second round (used before a fallback method).
-  function rpcCall(urls, method, params, quick) {
-    return slot().then(function () {
-      var round = 0, last = null, again = false;
-      function from(i) {
-        while (i < urls.length && skip[urls[i] + " " + method]) i++;
-        if (i >= urls.length) {
-          if (quick || !again || round >= 6) throw last || new Error("no rpc answered");
-          round++; again = false;
-          return pause(1500 * round).then(function () { return from(0); });
-        }
-        var url = urls[i];
-        return fetch(url, { method: "POST", headers: { "content-type": "application/json" },
-          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: method, params: params }) })
-          .then(function (r) {
-            return r.json().then(null, function () { return {}; }).then(function (j) {
-              var msg = j && j.error && j.error.message || "";
-              if (r.status === 403 || /archive|personal token|pruned/i.test(msg)) { skip[url + " " + method] = 1; throw new Error("rpc refused " + method); }
-              if (r.status === 429 || r.status >= 500) { again = true; throw new Error("rpc answered " + r.status); }
-              if (!r.ok) throw new Error("rpc answered " + r.status);
-              if (j.error) throw new Error(msg || "rpc error");
-              return j.result;
-            });
-          }, function (e) { again = true; throw e; })
-          .then(null, function (e) { last = e; return from(i + 1); });
+  var RECENT = 100, head = null, headAsk = null;
+  function hex(n) { return "0x" + n.toString(16); }
+  // Which block a call is about: "latest" (true), a block number, or unknown (false).
+  function about(method, params, opts) {
+    if (opts && opts.recent) return true;
+    if (opts && opts.block) return opts.block;
+    var p = params || [];
+    if (method === "eth_blockNumber" || method === "eth_chainId") return true;
+    if (method === "eth_call" || method === "eth_getBalance") return p[p.length - 1] === "latest" || p[p.length - 1] === "pending";
+    if (method === "eth_getLogs") return p[0] && /^0x/.test(p[0].fromBlock) ? parseInt(p[0].fromBlock, 16) : p[0] && p[0].fromBlock === "latest";
+    if (method === "eth_getBlockByNumber" || method === "eth_getBlockReceipts") return /^0x/.test(p[0]) ? parseInt(p[0], 16) : p[0] === "latest";
+    return false;
+  }
+  function recentOnly(url) { return (CONFIG.recentOnly || []).indexOf(url) >= 0; }
+  // One request to one node. Resolves to the result, or rejects with { retry, refused, message }.
+  function ask(url, method, params) {
+    var ctl = window.AbortController ? new AbortController() : null;
+    var timer = ctl ? setTimeout(function () { ctl.abort(); }, 8000) : 0;
+    return fetch(url, { method: "POST", headers: { "content-type": "application/json" }, signal: ctl ? ctl.signal : undefined,
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: method, params: params }) })
+      .then(function (r) {
+        return r.json().then(null, function () { return {}; }).then(function (j) {
+          var msg = j && j.error && (j.error.message || String(j.error)) || "";
+          if (r.status === 403 || /archive|personal token|pruned/i.test(msg)) { skip[url + " " + method] = 1; throw { message: "rpc refused " + method }; }
+          if (r.status === 429) { cool[url] = Date.now() + 10000; throw { retry: true, message: "rpc answered 429" }; }
+          if (r.status >= 500) throw { retry: true, message: "rpc answered " + r.status };
+          if (!r.ok) throw { message: "rpc answered " + r.status + (msg ? ": " + msg : "") };
+          if (j.error) throw { message: msg || "rpc error" };
+          if (!("result" in j)) throw { message: "rpc gave no result" };
+          return j.result;
+        });
+      }, function (e) { throw { retry: true, message: (e && e.name === "AbortError") ? "rpc did not answer in time" : String((e && e.message) || e) }; })
+      .then(function (v) { clearTimeout(timer); return v; }, function (e) { clearTimeout(timer); throw e; });
+  }
+  // The chain head, for deciding what is recent. Read from the same nodes, kept for 30 s.
+  function headOf(urls) {
+    if (head && Date.now() - head.at < 30000) return Promise.resolve(head.n);
+    if (headAsk) return headAsk;
+    return (headAsk = tryNodes(urls, "eth_blockNumber", [], null).then(function (h) {
+      headAsk = null; head = { n: parseInt(h, 16), at: Date.now() }; return head.n;
+    }, function () { headAsk = null; return null; }));
+  }
+  function tryNodes(urls, method, params, opts) {
+    var round = 0, last = null, again = false, recent = null;
+    function order() {
+      var now = Date.now(), warm = [], cold = [];
+      urls.forEach(function (u) { if (!skip[u + " " + method]) ((cool[u] || 0) > now ? cold : warm).push(u); });
+      return warm.concat(cold);
+    }
+    function isRecent(urls) {
+      if (recent !== null) return Promise.resolve(recent);
+      var b = about(method, params, opts);
+      if (typeof b === "boolean") return Promise.resolve(recent = b);
+      return headOf(urls).then(function (h) { return (recent = h != null && b >= h - RECENT); });
+    }
+    function from(list, i) {
+      if (i >= list.length) {
+        if (!again || round >= 2) throw new Error(last ? last.message : "no rpc answered");
+        round++; again = false;
+        return pause(1000 * round).then(function () { return from(order(), 0); });
       }
-      return from(0).then(function (v) { release(); return v; }, function (e) { release(); throw e; });
+      var url = list[i];
+      var go = recentOnly(url) ? isRecent(urls) : Promise.resolve(true);
+      return go.then(function (ok) {
+        if (!ok) return from(list, i + 1);
+        return ask(url, method, params).then(null, function (e) { last = e; if (e.retry) again = true; return from(list, i + 1); });
+      });
+    }
+    return from(order(), 0);
+  }
+  // quick is kept for callers that passed it; every call now moves through the nodes at once.
+  function rpcCall(urls, method, params, quick, opts) {
+    return slot().then(function () {
+      return tryNodes(urls, method, params, opts).then(function (v) { release(); return v; }, function (e) { release(); throw e; });
     });
   }
   function pub(method, params) { return rpcCall(CONFIG.rpcUrls, method, params); }
 
-  // ---- History reader: the Note logs of one block, newest history first. eth_getLogs for that block; when
-  // every node refuses or throttles it, the same block's receipts (eth_getBlockReceipts) filtered by
-  // contract, event and target. Receipts read this way are kept for the cost line. ----
+  // ---- History reader ----
+  // blockNotes: the Note logs of one block. eth_getLogs for that block; when every node refuses it, the
+  // block's receipts (eth_getBlockReceipts) filtered by contract, event and target. Receipts read this way
+  // are kept for the cost line.
   var receiptsByTx = {};
   function sameHex(a, b) { return String(a || "").toLowerCase() === String(b || "").toLowerCase(); }
   function blockNotes(urls, block, targetHash) {
     var h = "0x" + block.toString(16);
     var topics = targetHash ? [TOPIC, null, null, targetHash] : [TOPIC];
-    function fromLogs(quick) {
-      return rpcCall(urls, "eth_getLogs", [{ address: CONFIG.address, fromBlock: h, toBlock: h, topics: topics }], quick);
-    }
-    return fromLogs(true).then(null, function (first) {
+    return rpcCall(urls, "eth_getLogs", [{ address: CONFIG.address, fromBlock: h, toBlock: h, topics: topics }]).then(null, function (first) {
       return rpcCall(urls, "eth_getBlockReceipts", [h]).then(function (rs) {
         if (!Array.isArray(rs)) throw first;
         var out = [];
@@ -141,12 +192,42 @@
           });
         });
         return out;
-      }).then(null, function () { return fromLogs(false); });
+      }).then(null, function () { throw first; });
     }).then(function (logs) { return (logs || []).map(decodeNote); });
   }
-  function receipt(hash) {
+  // readBack: one step back through a history (one target's notes, or all notes when targetHash is null).
+  // Reads every Note log in at most SPAN blocks ending at `block` (a block known to hold a note), never
+  // below `floor` or the contract's first block. Resolves to { notes, next }: next is the block to read
+  // after this one (the earliest note's prevBlock, or prevGlobalBlock for all notes), 0 at the start.
+  // A range that fails on every node, or that lacks `block` itself (a node behind the head), is read again
+  // as that single block, with the receipts fallback.
+  var SPAN = 2000;
+  function readBack(urls, block, targetHash, floor) {
+    var lo = Math.min(block, Math.max(block - SPAN + 1, floor || 0, CONFIG.fromBlock || 0));
+    var topics = targetHash ? [TOPIC, null, null, targetHash] : [TOPIC];
+    function has(ns) { return ns.some(function (n) { return n.block === block; }); }
+    var range = lo < block
+      ? rpcCall(urls, "eth_getLogs", [{ address: CONFIG.address, fromBlock: hex(lo), toBlock: hex(block), topics: topics }]).then(function (logs) {
+        var ns = (logs || []).map(decodeNote);
+        if (!has(ns)) throw new Error("rpc is behind block " + block);
+        return ns;
+      })
+      : Promise.reject(new Error("one block"));
+    return range.then(null, function () {
+      return blockNotes(urls, block, targetHash).then(function (ns) {
+        if (!has(ns)) throw new Error("no notes found in block " + block);
+        return ns;
+      });
+    }).then(function (ns) {
+      ns.sort(function (a, b) { return a.block - b.block || a.logIndex - b.logIndex; });
+      var e = ns[0], prev = targetHash ? e.prevBlock : e.prevGlobalBlock;
+      return { notes: ns, next: prev < e.block ? prev : 0 };
+    });
+  }
+  // A note's receipt. Its block is known, so the recent-only nodes can answer it when it is recent.
+  function receipt(hash, block) {
     var r = receiptsByTx[String(hash).toLowerCase()];
-    return r ? Promise.resolve(r) : pub("eth_getTransactionReceipt", [hash]);
+    return r ? Promise.resolve(r) : rpcCall(CONFIG.rpcUrls, "eth_getTransactionReceipt", [hash], false, block ? { block: block } : null);
   }
 
   // ---- Wallet: window.ethereum, or the first wallet announced by EIP-6963. Never asked before an action. ----
@@ -175,24 +256,41 @@
   function addrWord(r) { return ("0x" + (r || "").replace(/^0x/, "").substr(24, 40)).toLowerCase(); }
   function resolverOf(node) { return pub("eth_call", [{ to: CONFIG.ens, data: "0x0178b8bf" + node.slice(2) }, "latest"]).then(addrWord); }
   var names = {}, nameAsks = {};
-  function ensName(addr) {
-    addr = String(addr).toLowerCase();
-    if (nameAsks[addr]) return nameAsks[addr];
-    if (!CONFIG.ens || CONFIG.chainId !== 1) return (nameAsks[addr] = Promise.resolve(null));
+  // Only a plain lowercase name is shown.
+  function plainName(name) { return !!name && name.length <= 80 && name === name.toLowerCase() && !/[\s<>"'`]/.test(name) && name.indexOf(".") >= 1; }
+  // The registry path: the reverse record, then the name's own resolver must give back the same address.
+  function registryName(addr) {
     var rnode = namehash(addr.slice(2) + ".addr.reverse");
-    return (nameAsks[addr] = resolverOf(rnode).then(function (res) {
+    return resolverOf(rnode).then(function (res) {
       if (NULL_ADDR.test(res)) return null;
       return pub("eth_call", [{ to: res, data: "0x691f3431" + rnode.slice(2) }, "latest"]).then(function (r) {
         var name = decodeStr(r);
-        // Only a plain lowercase name that resolves back to the same address is shown.
-        if (!name || name.length > 80 || name !== name.toLowerCase() || /[\s<>"'`]/.test(name) || name.indexOf(".") < 1) return null;
+        if (!plainName(name)) return null;
         var fnode = namehash(name);
         return resolverOf(fnode).then(function (fr) {
           if (NULL_ADDR.test(fr)) return null;
           return pub("eth_call", [{ to: fr, data: "0x3b3b57de" + fnode.slice(2) }, "latest"]).then(function (a) { return addrWord(a) === addr ? name : null; });
         });
       });
-    }).then(function (n) { names[addr] = n; return n; }, function () { names[addr] = null; return null; }));
+    });
+  }
+  // The ENS universal resolver's reverse(bytes,uint256) finds primary names wherever they are set
+  // (including the default reverse registrar) and checks that the name resolves back to the address.
+  var SEL_REVERSE = sel("reverse(bytes,uint256)");
+  function universalName(addr) {
+    if (!CONFIG.ensUniversal) return Promise.resolve(null);
+    var data = SEL_REVERSE + word(64) + word(60) + word(20) + addr.slice(2).padEnd(64, "0");
+    return pub("eth_call", [{ to: CONFIG.ensUniversal, data: data }, "latest"]).then(function (r) {
+      var name = decodeStr(r);
+      return plainName(name) ? name : null;
+    }, function () { return null; });
+  }
+  function ensName(addr) {
+    addr = String(addr).toLowerCase();
+    if (nameAsks[addr]) return nameAsks[addr];
+    if (!CONFIG.ens || CONFIG.chainId !== 1) return (nameAsks[addr] = Promise.resolve(null));
+    return (nameAsks[addr] = universalName(addr).then(function (n) { return n || registryName(addr); })
+      .then(function (n) { names[addr] = n; return n; }, function () { names[addr] = null; return null; }));
   }
 
   // ---- Identity mark: a 3x3 grid drawn from the address, ink on the accent ----
@@ -256,16 +354,14 @@
   // Resolves to { cents: [..] } for up to 10 of the newest kind-0 notes, or null when it cannot tell.
   function recentCosts() {
     if (costAsk) return costAsk;
-    var txs = [];
-    // Pages back along prevGlobalBlock until it has 10 kind-0 notes or reaches the start of the history.
+    var txs = [], blocks = {};
+    // Pages back along prevGlobalBlock, up to 2,000 blocks per read, until it has 10 kind-0 notes or
+    // reaches the start of the history.
     function step(block) {
       if (!block || txs.length >= 10) return;
-      return blockNotes(CONFIG.rpcUrls, block, null).then(function (ns) {
-        ns.sort(function (a, b) { return b.logIndex - a.logIndex; });
-        if (!ns.length) return;
-        ns.forEach(function (n) { if (n.kind === 0 && txs.length < 10 && txs.indexOf(n.tx) < 0) txs.push(n.tx); });
-        var prev = ns[ns.length - 1].prevGlobalBlock;
-        return step(prev < block ? prev : 0);
+      return readBack(CONFIG.rpcUrls, block, null, 0).then(function (r) {
+        r.notes.slice().reverse().forEach(function (n) { if (n.kind === 0 && txs.length < 10 && txs.indexOf(n.tx) < 0) { txs.push(n.tx); blocks[n.tx] = n.block; } });
+        return step(r.next);
       });
     }
     costAsk = pub("eth_call", [{ to: CONFIG.address, data: SEL_LAST }, "latest"]).then(function (r) {
@@ -275,7 +371,7 @@
       return step(last).then(null, function () {});
     })
       .then(function () {
-        return Promise.all([usdPrice(), Promise.all(txs.map(function (h) { return receipt(h).then(null, function () { return null; }); }))]);
+        return Promise.all([usdPrice(), Promise.all(txs.map(function (h) { return receipt(h, blocks[h]).then(null, function () { return null; }); }))]);
       }).then(function (r) {
         var usd = r[0], wei = r[1].filter(function (x) { return x && x.gasUsed && x.effectiveGasPrice; })
           .map(function (x) { return BigInt(x.gasUsed) * BigInt(x.effectiveGasPrice); });
@@ -328,7 +424,7 @@
     ".sn-s .sn-who{display:flex;align-items:center;gap:8px;min-width:0}",
     ".sn-s .sn-mark{flex:none;display:block;width:20px;height:20px;outline:1px solid var(--_b);outline-offset:-1px;border-radius:var(--_r)}",
     ".sn-s .sn-mark-bg{fill:var(--_a)}.sn-s .sn-mark-on{fill:#0B0B0B}",
-    ".sn-s .sn-name{font:600 15px/1.4 var(--_mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}",
+    ".sn-s .sn-name{font:600 15px/1.4 var(--_mono);overflow-wrap:anywhere;min-width:0}",
     ".sn-s .sn-time{flex:none}",
     ".sn-s .sn-text{margin-top:8px;white-space:pre-wrap}",
     ".sn-s .sn-bar{display:flex;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:8px;margin:8px -10px -8px}",
@@ -384,6 +480,7 @@
     this.expanded = false;
     this.notes = [];
     this.next = null; // next block to read, 0 when the history is complete
+    this.hi = 0; // the newest block read: every note for this target in (next, hi] is in notes
     this.total = null; // the contract's count of notes (kind 0) for this target, hidden ones included
     this.ids = {}; // note ids already read
     this.reading = null; // the read in progress
@@ -424,13 +521,14 @@
     ft.appendChild(home);
     root.appendChild(ft);
     threads.push(this);
+    this.restore();
     this.readAccount();
     var eth = wallet();
     if (eth && eth.on) eth.on("accountsChanged", function (a) { self.setAccount(a); });
     this.render();
     this.load(true).then(function () { return recentCosts(); }).then(function (r) { self.costLine.textContent = costText(r); });
   }
-  Thread.prototype.call = function (m, p) { return rpcCall(this.rpc, m, p); };
+  Thread.prototype.call = function (m, p, opts) { return rpcCall(this.rpc, m, p, false, opts); };
   // eth_accounts never opens the wallet: it only tells which notes are the visitor's own.
   Thread.prototype.readAccount = function () {
     var self = this, eth = wallet();
@@ -443,48 +541,100 @@
     this.render();
   };
 
-  // Newest first: start at target(hash).last, read every Note log for this target in that block, then
-  // follow the earliest log's prevBlock. One read stops after PAGE notes or MAX_BLOCKS blocks. Each block
-  // is shown as soon as it arrives. A fresh read (first load, after a post) stops at a block already read.
+  // ---- Notes already read, per target, for this browser tab: sessionStorage, or memory when it is not
+  // available. Notes never change, so a saved note is never read again; the next visit reads newer blocks.
+  var memo = {};
+  function cacheKey(target) { return "sidenotes:" + CONFIG.chainId + ":" + CONFIG.address + ":" + target; }
+  function remember(key, value) {
+    var s = JSON.stringify(value);
+    try { window.sessionStorage.setItem(key, s); delete memo[key]; return; } catch (e) { /* storage blocked or full */ }
+    memo[key] = s;
+  }
+  function recall(key) {
+    var s = null;
+    try { s = window.sessionStorage.getItem(key); } catch (e) { /* storage blocked */ }
+    if (s == null) s = memo[key] || null;
+    try { return s ? JSON.parse(s) : null; } catch (e) { return null; }
+  }
+  var HEX32 = /^0x[0-9a-f]{64}$/i;
+  function goodNote(n, target) {
+    return n && typeof n === "object" && HEX32.test(n.id) && /^0x[0-9a-f]{40}$/.test(n.author) && HEX32.test(n.parent) &&
+      typeof n.text === "string" && n.target === target && [0, 1, 2].indexOf(n.kind) >= 0 && n.kind === (n.kind | 0) &&
+      n.block > 0 && n.block === Math.floor(n.block) && n.logIndex >= 0 && typeof n.prevBlock === "number" && typeof n.tx === "string";
+  }
+  Thread.prototype.restore = function () {
+    var c = recall(cacheKey(this.target)), self = this;
+    if (!c || c.v !== 1 || !Array.isArray(c.notes) || !(c.hi > 0) || !(c.next >= 0) || c.next > c.hi) return;
+    var notes = c.notes.filter(function (n) { return goodNote(n, self.target); });
+    if (notes.length !== c.notes.length) return;
+    notes.forEach(function (n) { if (!self.ids[n.id]) { self.ids[n.id] = 1; self.notes.push(n); } });
+    this.hi = c.hi; this.next = c.next; this.loaded = true;
+    if (c.times && typeof c.times === "object") for (var b in c.times) if (/^\d+$/.test(b) && c.times[b] > 0) this.times[b] = c.times[b];
+  };
+  Thread.prototype.save = function () {
+    if (!this.hi) return;
+    var times = {}, self = this;
+    this.notes.forEach(function (n) { if (self.times[n.block]) times[n.block] = self.times[n.block]; });
+    remember(cacheKey(this.target), { v: 1, hi: this.hi, next: this.next || 0, notes: this.notes, times: times });
+  };
+
+  // Newest first. What has been read is (next, hi]: every note for this target in those blocks. A fresh read
+  // (first load, a later visit, after a post) asks the contract for target(hash).last. With nothing read yet
+  // it starts there; otherwise it reads only the blocks above hi. An older read continues from next. Each
+  // read covers up to 2,000 blocks and follows the earliest note's prevBlock. An older read stops after PAGE
+  // notes or MAX_BLOCKS reads. Each read is shown as soon as it arrives and saved for the tab.
   var MAX_BLOCKS = 60;
   Thread.prototype.load = function (fresh) {
     var self = this;
     if (!this.target || utf8(this.target).length > 200) { this.say("this target is empty or longer than 200 bytes.", true); this.head.textContent = ""; return Promise.resolve(); }
     if (this.reading) return this.reading.then(function () { return fresh ? self.load(true) : undefined; });
-    var got = 0, blocks = 0, before = this.next, seenAtStart = {};
-    for (var k in this.seen || {}) seenAtStart[k] = 1;
-    this.seen = this.seen || {};
+    var got = 0, blocks = 0, phase = "older";
     this.pageError = null;
+    function add(ns) {
+      ns.forEach(function (n) { if (!self.ids[n.id]) { self.ids[n.id] = 1; self.notes.push(n); } if (n.kind === 0) got++; });
+    }
+    // Newer notes: from last down to hi + 1, then (next, last] is read.
+    function newer(last) {
+      var hi = self.hi;
+      phase = "newer";
+      return (function step(block) {
+        return readBack(self.rpc, block, self.hash, hi + 1).then(function (r) {
+          add(r.notes); self.render();
+          if (r.next > hi) return step(r.next);
+          self.hi = last; self.save();
+        });
+      })(last);
+    }
+    function older() {
+      var block = self.next;
+      if (!block) return;
+      if (got >= PAGE || blocks >= MAX_BLOCKS) return;
+      blocks++;
+      return readBack(self.rpc, block, self.hash, 0).then(function (r) {
+        add(r.notes);
+        self.next = r.next; // a failed read leaves the cursor where it was, for a retry
+        self.loaded = true; self.save(); self.render();
+        return older();
+      });
+    }
     var start = fresh
       ? this.call("eth_call", [{ to: CONFIG.address, data: SEL_TARGET + this.hash.slice(2) }, "latest"]).then(function (r) {
         var d = String(r || "").replace(/^0x/, "");
         if (d.length >= 192) { self.total = Number(BigInt("0x" + wordAt(d, 2))); self.render(); }
-        return parseInt(wordAt(d, 1) || "0", 16) || 0;
+        var last = parseInt(wordAt(d, 1) || "0", 16) || 0;
+        if (self.hi) return last > self.hi ? newer(last) : undefined;
+        if (!last) { self.next = 0; return; }
+        self.hi = last; self.next = last; // nothing read yet: (last, last] is empty
+        return older();
       })
-      : Promise.resolve(this.next);
-    function step(block) {
-      if (!block) { self.next = 0; return; }
-      if (fresh && seenAtStart[block]) { self.next = before; return; }
-      self.next = block; // a failed read leaves the cursor here, for a retry
-      if (got >= PAGE || blocks >= MAX_BLOCKS) return;
-      blocks++;
-      return blockNotes(self.rpc, block, self.hash).then(function (ns) {
-        ns.sort(function (a, b) { return a.logIndex - b.logIndex; });
-        if (!ns.length) { self.next = 0; return; }
-        self.seen[block] = 1;
-        ns.forEach(function (n) { if (!self.ids[n.id]) { self.ids[n.id] = 1; self.notes.push(n); } if (n.kind === 0) got++; });
-        self.next = ns[0].prevBlock < block ? ns[0].prevBlock : 0;
-        self.loaded = true;
-        self.render();
-        return step(self.next);
-      });
-    }
-    this.reading = start.then(step).then(function () {
+      : Promise.resolve().then(older);
+    this.reading = start.then(function () {
       self.reading = null; self.loaded = true; self.render();
     }, function (e) {
       self.reading = null;
       var msg = String((e && e.message) || e).toLowerCase();
       if (!self.loaded) { self.head.textContent = "unavailable"; self.say("unable to read notes: " + msg, true); }
+      else if (phase === "newer") self.say("unable to read new notes: " + msg, true);
       else self.pageError = "unable to read older notes: " + msg;
       self.render();
     });
@@ -537,7 +687,7 @@
     need.forEach(function (b) { self.timeAsked[b] = 1; });
     Promise.all(need.map(function (b) {
       return self.call("eth_getBlockByNumber", ["0x" + b.toString(16), false]).then(function (blk) { if (blk) self.times[b] = parseInt(blk.timestamp, 16); }, function () {});
-    })).then(function () { self.timing = false; self.fillTimes(); self.loadTimes(); });
+    })).then(function () { self.timing = false; self.fillTimes(); self.save(); self.loadTimes(); });
   };
   Thread.prototype.fillTimes = function () {
     var spans = this.list.querySelectorAll("[data-sn-block]");
@@ -768,7 +918,7 @@
       return new Promise(function (res, rej) {
         var tries = 0;
         (function poll() {
-          self.call("eth_getTransactionReceipt", [hash]).then(function (r) {
+          self.call("eth_getTransactionReceipt", [hash], { recent: true }).then(function (r) {
             if (r) return res(r);
             if (++tries > 100) return rej(new Error("no receipt yet for " + hash + ". check the explorer."));
             setTimeout(poll, 3000);

@@ -19,13 +19,14 @@ for (const box of document.querySelectorAll<HTMLElement>("[data-copy-box]")) {
   const btn = box.querySelector<HTMLButtonElement>(".copy");
   const code = box.querySelector<HTMLElement>("[data-copy]");
   const status = box.querySelector<HTMLElement>(".copied");
+  const what = box.dataset.copyWhat || "the two lines";
   if (!btn || !code || !status) continue;
   let timer = 0;
   btn.addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(code.textContent ?? "");
       btn.textContent = "copied";
-      status.textContent = "copied the two lines";
+      status.textContent = `copied ${what}`;
     } catch {
       btn.textContent = "copy";
       status.textContent = "copy failed, select the lines instead";
