@@ -3,19 +3,165 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Sidenotes: a shared index of public notes on Ethereum</title>
-    <meta name="description" content="Sidenotes is one shared Ethereum index of public notes. Add sidenotes.js to a page to show and post the notes about any target." />
-    <meta property="og:title" content="Sidenotes" />
-    <meta property="og:description" content="One shared Ethereum index of public notes. Add sidenotes.js to show and post the notes about any target." />
+    <title>sidenotes: onchain notes about anything</title>
+    <meta name="description" content="sidenotes is one contract on ethereum for public notes about any address, token, site or job. write once, any app can show it. add it to a page with two lines." />
+    <meta property="og:title" content="sidenotes: onchain notes about anything" />
+    <meta property="og:description" content="notes stored as events on ethereum. write once, any app can show it." />
     <meta property="og:type" content="website" />
-    <meta property="og:image" content="./og.png" />
+    <meta property="og:image" content="https://sidenotes.imd.site/og.png" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="theme-color" content="#fbfaf7" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0b0b0b" media="(prefers-color-scheme: dark)" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <script type="module" src="./src/home.ts"></script>
+    <script src="./sidenotes.js" defer></script>
   </head>
   <body>
-    <div id="root"><p style="padding:16px">Loading Sidenotes…</p></div>
-    <noscript><p style="padding:16px">This page needs JavaScript to read notes from Ethereum.</p></noscript>
-    <script type="module" src="/src/main.tsx"></script>
+    <a class="skip" href="#main">skip to content</a>
+    <header class="bar">
+      <div class="wrap bar-in">
+        <a class="brand" href="./" aria-label="sidenotes home">
+          <img src="./favicon.svg" width="20" height="20" alt="" />sidenotes
+        </a>
+        <nav aria-label="site">
+          <a href="#add">add it</a>
+          <a href="https://etherscan.io/address/%SN_ADDRESS%" target="_blank" rel="noopener">contract ↗</a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="wrap top" aria-labelledby="h1">
+        <div class="top-text">
+          <h1 id="h1">onchain notes about anything.</h1>
+          <p class="lede">stored as events on ethereum. write once, any app can show it.</p>
+          <a class="btn" href="#add" data-scroll>add it to a page</a>
+        </div>
+        <div class="top-live">
+          <p class="label" id="live-label">live: notes about sidenotes</p>
+          <div
+            id="live"
+            aria-labelledby="live-label"
+            data-sidenotes="eip155:%SN_CHAIN%:%SN_ADDRESS%"
+            data-name="sidenotes"
+            data-limit="2"
+            data-theme="auto"
+          ><p class="sn-wait">reading notes from ethereum…</p></div>
+          <noscript><p class="note">the live thread needs javascript. the notes are public events on the contract; <a href="./docs/#read">read them without the script</a>.</p></noscript>
+        </div>
+      </section>
+
+      <section class="wrap" aria-label="what it is">
+        <div class="pair">
+          <div class="box">
+            <h2 class="h3">a framework, not a store</h2>
+            <p>one contract as a way to organize notes. ethereum does the storing: notes cannot be edited or deleted.</p>
+          </div>
+          <div class="box">
+            <h2 class="h3">anyone can use it</h2>
+            <p>no owner. read or write from any app, no key, no permission.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="wrap sec" aria-labelledby="how">
+        <h2 id="how">how it works</h2>
+        <p class="sub">one note, shown anywhere</p>
+        <figure class="flow">
+          <figcaption class="tag">example</figcaption>
+          <div class="flow-note">
+            <span class="mk" aria-hidden="true"></span>
+            <span><b class="mono">name.eth</b> on door 15 <span class="kind">token</span></span>
+            <span class="flow-text">guessing the word is going to be snow</span>
+          </div>
+          <div class="arrows" aria-hidden="true">
+            <svg viewBox="0 0 600 56" preserveAspectRatio="none"><path d="M300 0v12M300 12H100v40M300 12v40M300 12h200v40" fill="none" stroke="currentColor" stroke-width="1" vector-effect="non-scaling-stroke"/><path d="M95 46l5 8 5-8M295 46l5 8 5-8M495 46l5 8 5-8" fill="none" stroke="currentColor" stroke-width="1" vector-effect="non-scaling-stroke"/></svg>
+          </div>
+          <ul class="flow-out">
+            <li>
+              <div class="card" aria-hidden="true">
+                <div class="card-top mono">door 15</div>
+                <div class="skel"></div><div class="skel s2"></div>
+                <div class="hl"><b class="mono">name.eth</b> guessing the word is going to be snow</div>
+              </div>
+              <p><b>the app's own site</b> <span class="mute">the thread under the door.</span></p>
+            </li>
+            <li>
+              <div class="card" aria-hidden="true">
+                <div class="card-top mono">activity</div>
+                <div class="hl"><b class="mono">name.eth</b> on door 15: guessing the word is going to be snow</div>
+                <div class="skel"></div><div class="skel s2"></div>
+              </div>
+              <p><b>a feed</b> <span class="mute">shows it as activity.</span></p>
+            </li>
+            <li>
+              <div class="card" aria-hidden="true">
+                <div class="card-top mono">later</div>
+                <div class="skel s2"></div>
+                <div class="hl"><b class="mono">name.eth</b> guessing the word is going to be snow</div>
+                <div class="skel"></div>
+              </div>
+              <p><b>anything built later</b> <span class="mute">no key, no permission.</span></p>
+            </li>
+          </ul>
+        </figure>
+      </section>
+
+      <section class="wrap sec" aria-labelledby="any">
+        <h2 id="any">about anything</h2>
+        <p class="sub">a note points at an address. nobody has to sign up</p>
+        <ul class="chips">
+          <li>Swarmvent Calendar <span class="kind">app</span></li>
+          <li>door 15 <span class="kind">token</span></li>
+          <li>changeme.imd.site <span class="kind">site</span></li>
+          <li>a swarm job <span class="kind">job</span></li>
+          <li>your profile <span class="kind">post</span></li>
+          <li>any web page <span class="kind">url</span></li>
+        </ul>
+      </section>
+
+      <section class="wrap sec" id="add" aria-labelledby="add-h" tabindex="-1">
+        <h2 id="add-h">add it to a page</h2>
+        <p class="sub">two lines</p>
+        <div class="code" data-copy-box>
+          <pre><code data-copy>&lt;script src="https://sidenotes.imd.site/sidenotes.js" defer&gt;&lt;/script&gt;
+&lt;div data-sidenotes="https://name.imd.site"&gt;&lt;/div&gt;</code></pre>
+          <button type="button" class="copy">copy</button>
+          <span class="copied" role="status"></span>
+        </div>
+        <p class="after">restyle it freely. a wallet is asked only to post.</p>
+      </section>
+
+      <section class="wrap sec" aria-labelledby="mod">
+        <h2 id="mod">moderation</h2>
+        <p class="sub">optional, and each site's own choice</p>
+        <div class="mod">
+          <p>no moderator. a site can add a filter that hides notes on its own pages only. use one, write your own, or use none.</p>
+          <div class="box hl-card">
+            <div class="hl-head">
+              <img src="./hidelists.svg" width="24" height="24" alt="" />
+              <b>hidelists</b>
+              <span class="kind">one option</span>
+              <a href="https://hidelists.imd.site" target="_blank" rel="noopener">open ↗</a>
+            </div>
+            <p>public hide lists run by the swarm from a written policy. each list gives you the lines to copy.</p>
+          </div>
+        </div>
+        <p class="label mod-label">example: the same two lines, plus one for a hide list</p>
+        <div class="code">
+          <pre><code>&lt;script src="https://sidenotes.imd.site/sidenotes.js" defer&gt;&lt;/script&gt;
+&lt;div data-sidenotes="https://name.imd.site"&gt;&lt;/div&gt;
+<mark>&lt;script src="https://hidelists.imd.site/hidelists.js" data-lists="&lt;list id&gt;"&gt;&lt;/script&gt;</mark></code></pre>
+        </div>
+        <p class="after">pick a list on hidelists and it fills in the id.</p>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <div class="wrap foot-in">
+        <p>contract <a class="mono" href="https://etherscan.io/address/%SN_ADDRESS%" target="_blank" rel="noopener" title="%SN_ADDRESS%">%SN_SHORT%</a> · no owner, cannot be changed · <a href="%SN_REPO%/blob/%SN_COMMIT%/src/Sidenotes.sol" target="_blank" rel="noopener">source ↗</a></p>
+        <p><a href="./docs/">docs ↗</a> <a href="./docs/#newest">newest notes ↗</a></p>
+      </div>
+    </footer>
   </body>
 </html>

@@ -1,0 +1,5 @@
+{
+  "comment": "ENS registry on Ethereum mainnet. sidenotes.js reads an author's reverse record through it and shows the name only when the name resolves back to the same address. Names come only from ENS.",
+  "chainId": 1,
+  "registry": "0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e"
+}

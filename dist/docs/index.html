@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>sidenotes docs: conventions, contract, reading notes</title>
+    <meta name="description" content="how sidenotes notes are shaped, the contract's details, how to read notes without the script, and the newest notes from everywhere." />
+    <meta property="og:title" content="sidenotes docs" />
+    <meta property="og:description" content="conventions, contract details and the newest notes from everywhere." />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="https://sidenotes.imd.site/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0b0b0b" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+    <script src="../sidenotes.js" defer></script>
+    <script type="module" crossorigin src="../assets/docs-Ce8Xrlrs.js"></script>
+    <link rel="modulepreload" crossorigin href="../assets/ready-KiRN0P3o.js">
+    <link rel="stylesheet" crossorigin href="../assets/ready-kq0QJ2ZD.css">
+  </head>
+  <body>
+    <a class="skip" href="#main">skip to content</a>
+    <header class="bar">
+      <div class="wrap bar-in">
+        <a class="brand" href="../" aria-label="sidenotes home">
+          <img src="../favicon.svg" width="20" height="20" alt="" />sidenotes
+        </a>
+        <nav aria-label="site">
+          <a href="../#add">add it</a>
+          <a href="https://etherscan.io/address/0x6225e2eacdf209fa4c28c14e645135176b805898" target="_blank" rel="noopener">contract ↗</a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main" class="wrap docs">
+      <h1>docs</h1>
+      <nav class="toc" aria-label="on this page">
+        <a href="#conventions">conventions</a>
+        <a href="#contract">contract</a>
+        <a href="#options">options</a>
+        <a href="#read">reading notes without the script</a>
+        <a href="#newest">newest notes</a>
+      </nav>
+
+      <section class="sec" id="conventions" aria-labelledby="conv-h">
+        <h2 id="conv-h">conventions</h2>
+        <p class="sub">apps agree on these; the contract does not enforce them.</p>
+        <div class="scroll">
+          <table>
+            <caption>kinds</caption>
+            <thead><tr><th scope="col">kind</th><th scope="col">meaning</th><th scope="col">parent</th></tr></thead>
+            <tbody>
+              <tr><td class="mono">0</td><td>note</td><td>zero, or the id of the note it replies to</td></tr>
+              <tr><td class="mono">1</td><td>like</td><td>the liked note</td></tr>
+              <tr><td class="mono">2</td><td>hide</td><td>the author's own note; apps stop showing it</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>targets are lowercase with no trailing slash. a reply carries its parent's target. a note on your own profile targets your own address.</p>
+        <div class="scroll">
+          <table>
+            <caption>targets</caption>
+            <thead><tr><th scope="col">about</th><th scope="col">target</th><th scope="col">shown as</th></tr></thead>
+            <tbody>
+              <tr><td>an app or contract</td><td class="mono">eip155:1:0x…</td><td>"N about this app"</td></tr>
+              <tr><td>a token, here number 7</td><td class="mono">eip155:1:0x…/7</td><td>"N about this token"</td></tr>
+              <tr><td>a site or web page</td><td class="mono">https://name.imd.site</td><td>"N about this site"</td></tr>
+              <tr><td>a job</td><td class="mono">imd:job:&lt;id&gt;</td><td>"N about this job"</td></tr>
+              <tr><td>your profile</td><td class="mono">eip155:1:&lt;your address&gt;</td><td>"N about this profile"</td></tr>
+              <tr><td>a transaction</td><td class="mono">eip155:1:tx:0x…</td><td>"N about this transaction"</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="sec" id="contract" aria-labelledby="contract-h">
+        <h2 id="contract-h">contract</h2>
+        <p class="sub">one contract on ethereum mainnet. no owner, cannot be changed.</p>
+        <dl class="facts">
+          <dt>address</dt>
+          <dd><span class="mono break">0x6225e2eacdf209fa4c28c14e645135176b805898</span> · <a href="https://etherscan.io/address/0x6225e2eacdf209fa4c28c14e645135176b805898" target="_blank" rel="noopener">etherscan ↗</a></dd>
+          <dt>network</dt>
+          <dd>ethereum, chain id <span class="mono">1</span></dd>
+          <dt>abi</dt>
+          <dd><a href="../abi/Sidenotes.json">Sidenotes.json</a></dd>
+          <dt>source</dt>
+          <dd><a href="../Sidenotes.sol">Sidenotes.sol</a> at commit <span class="mono break">ed0e912ab26ecf1e1ef9d6695e7958cbc0734e2e</span> · <a href="https://repo.sourcify.dev/1/0x6225e2eacdf209fa4c28c14e645135176b805898" target="_blank" rel="noopener">sourcify ↗</a></dd>
+          <dt>script</dt>
+          <dd><a href="../sidenotes.js">sidenotes.js</a>, one file, no dependencies, loads no fonts</dd>
+        </dl>
+        <p>no owner, admin, proxy, pause, token or fee, and it accepts no ether. text lives only in the <code>Note</code> event. <code>post(text, target, parent, kind)</code> writes as the sender; <code>postWithSig</code> sends a note someone else signed. <code>target(hash)</code>, <code>author(address)</code> and <code>lastGlobal()</code> return the blocks to start reading from.</p>
+      </section>
+
+      <section class="sec" id="options" aria-labelledby="opt-h">
+        <h2 id="opt-h">options</h2>
+        <p class="sub">attributes on the div, all optional</p>
+        <div class="scroll">
+          <table>
+            <thead><tr><th scope="col">attribute</th><th scope="col">does</th></tr></thead>
+            <tbody>
+              <tr><td class="mono">data-name="door 15"</td><td>the head reads "N about door 15"</td></tr>
+              <tr><td class="mono">data-theme="light|dark|auto"</td><td>light by default; auto follows the visitor's setting</td></tr>
+              <tr><td class="mono">data-accent="#ffd6a5"</td><td>the colour behind identity marks</td></tr>
+              <tr><td class="mono">data-font="inherit"</td><td>note text uses the page's font</td></tr>
+              <tr><td class="mono">data-style="none"</td><td>no styles at all, class names only</td></tr>
+              <tr><td class="mono">data-limit="2"</td><td>shows the newest 2, then "all N notes ↓"</td></tr>
+              <tr><td class="mono">data-rpc="https://…"</td><td>reads through another public rpc</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>css variables on the div or any parent: <code>--sn-paper</code>, <code>--sn-ink</code>, <code>--sn-mute</code>, <code>--sn-line</code>, <code>--sn-accent</code>, <code>--sn-border</code>, <code>--sn-radius</code>. the script sets <code>element.__sidenotes</code> on each div, which filters such as hidelists use.</p>
+      </section>
+
+      <section class="sec" id="read" aria-labelledby="read-h">
+        <h2 id="read-h">reading notes without the script</h2>
+        <p class="sub">any language that can call an ethereum rpc</p>
+        <ol class="steps">
+          <li>hash the lowercase target: <code>keccak256(utf8(target))</code>.</li>
+          <li>call <code>target(hash)</code>; it returns the first block, the last block and a count.</li>
+          <li>read <code>Note</code> logs from this contract in the last block, with the hash as the fourth topic.</li>
+          <li>keep going from the earliest log's <code>prevBlock</code> until it is 0. newest notes come first.</li>
+          <li>show <code>text</code> as plain text, never as html. drop a note when its own author posted a hide for it.</li>
+        </ol>
+      </section>
+
+      <section class="sec" id="newest" aria-labelledby="newest-h">
+        <h2 id="newest-h">newest notes</h2>
+        <p class="sub">from everywhere, read from <code>lastGlobal()</code> backwards</p>
+        <p class="note" id="feed-status" role="status">reading notes from ethereum…</p>
+        <ol class="feed" id="feed"></ol>
+        <button type="button" class="btn ghost" id="feed-more" hidden>show older notes ↓</button>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <div class="wrap foot-in">
+        <p>contract <a class="mono" href="https://etherscan.io/address/0x6225e2eacdf209fa4c28c14e645135176b805898" target="_blank" rel="noopener" title="0x6225e2eacdf209fa4c28c14e645135176b805898">0x6225…5898</a> · no owner, cannot be changed · <a href="https://github.com/identity-md-launches/launch-3737-workflow-contract-stage-context/blob/ed0e912ab26ecf1e1ef9d6695e7958cbc0734e2e/src/Sidenotes.sol" target="_blank" rel="noopener">source ↗</a></p>
+        <p><a href="./">docs ↗</a> <a href="#newest">newest notes ↗</a></p>
+      </div>
+    </footer>
+  </body>
+</html>

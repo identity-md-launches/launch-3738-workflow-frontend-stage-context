@@ -35,9 +35,22 @@ const embedConfig = {
   addChain: net.walletAddChain,
   priceFeed: (({ address, description, decimals, chainId }) => (chainId === handoff.chainId ? { address, description, decimals } : null))(
     JSON.parse(readFileSync(join(web, "config/price-feed.json"), "utf8"))),
+  ens: ((e) => (e.chainId === handoff.chainId ? e.registry : null))(JSON.parse(readFileSync(join(web, "config/ens.json"), "utf8"))),
 };
 const src = readFileSync(join(web, "embed/sidenotes.src.js"), "utf8");
 const marker = /\/\*@CONFIG\*\/[\s\S]*?\/\*@END\*\//;
 if (!marker.test(src)) throw new Error("embed config marker missing");
 writeFileSync(join(web, "public/sidenotes.js"), src.replace(marker, () => JSON.stringify(embedConfig)));
 console.log("embed ok", sidenotes.address);
+
+// The hidelists icon is copied, never redrawn: fetched from hidelists.imd.site when reachable,
+// otherwise the copy committed at config/hidelists-favicon.svg (taken from the same URL).
+const iconUrl = "https://hidelists.imd.site/favicon.svg";
+let icon = readFileSync(join(web, "config/hidelists-favicon.svg"), "utf8"), from = "committed copy";
+try {
+  const r = await fetch(iconUrl, { signal: AbortSignal.timeout(5000) });
+  const t = r.ok ? await r.text() : "";
+  if (/^\s*<svg[\s>]/.test(t) && !/<script|on[a-z]+=|href=/i.test(t) && t.length < 20000) { icon = t; from = iconUrl; }
+} catch { /* offline: keep the committed copy */ }
+writeFileSync(join(web, "public/hidelists.svg"), icon);
+console.log("hidelists icon from", from);
